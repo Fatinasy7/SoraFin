@@ -1,0 +1,27 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('sesi', function (Blueprint $table): void {
+            $table->bigIncrements('id_sesi');
+            $table->foreignId('id_pengguna')->constrained('pengguna', 'id_pengguna')->cascadeOnDelete();
+            $table->string('token_hash')->unique();
+            $table->timestamp('dibuat_pada');
+            $table->timestamp('kedaluwarsa_pada')->index();
+            $table->string('perangkat')->nullable();
+            $table->timestamp('dicabut_pada')->nullable()->index();
+            $table->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('sesi');
+    }
+};
