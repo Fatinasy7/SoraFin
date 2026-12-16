@@ -1,6 +1,6 @@
 # SoraFin
 
-SoraFin saat ini masih berupa kerangka Laravel. Halaman yang tersedia adalah halaman sambutan bawaan Laravel; fitur pencatatan suara dan autentikasi/login belum dibuat.
+SoraFin adalah proyek Laravel 13 untuk MVP CatatSuara. Repository berisi demo UI serta fondasi backend untuk skema transaksi, intake teks/audio, STT, ekstraksi draft, dan konfirmasi. Backend masih dalam pengembangan: autentikasi/login end-to-end, consent, API dashboard, dan laporan server belum tersedia; lihat [status backend](backend-guide/STATUS-BACKEND.md).
 
 ## Panduan
 
@@ -11,6 +11,7 @@ SoraFin saat ini masih berupa kerangka Laravel. Halaman yang tersedia adalah hal
 
 - [Product requirements SoraFin/CatatSuara](PRODUCT-REQUIREMENTS.md)
 - [Panduan kerja Backend](backend-guide/tasks.md)
+- [ToDo Backend Fatin](backend-guide/TO-DO-FATIN.md)
 - [Panduan kerja Frontend](frontend-guide/tasks.md)
 
 ## Teknologi

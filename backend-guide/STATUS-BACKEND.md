@@ -1,11 +1,11 @@
 # Status Implementasi Backend CatatSuara
 
-**Tanggal audit:** 13 Desember 2026
+**Tanggal audit:** 16 Desember 2026
 **Cakupan:** kondisi repository saat ini dibandingkan dengan backlog pada [tasks.md](./tasks.md) dan requirement pada [PRODUCT-REQUIREMENTS.md](../PRODUCT-REQUIREMENTS.md).
 
 ## Ringkasan
 
-Repository sudah memiliki kerangka Laravel 13 dan halaman demo SoraFin, tetapi belum memiliki backend produk CatatSuara. Belum ada API produk, autentikasi/consent aplikasi, pemrosesan audio di server, ledger transaksi, atau laporan yang dibuat dari data tersimpan.
+Repository memiliki kerangka Laravel 13 dan halaman demo SoraFin. Backend MVP memiliki skema inti, intake teks/audio, STT Groq dengan fallback OpenAI, ekstraksi transaksi melalui LLM, serta alur draft dan konfirmasi. Autentikasi masih terbatas pada validasi bearer token sesi yang hash-nya tersimpan; penerbitan sesi, login, dan consent belum tersedia. API ledger/dashboard dan laporan server juga belum diintegrasikan.
 
 Halaman demo sudah memiliki interaksi sisi browser. Data transaksi berasal dari array JavaScript dan hanya hidup selama sesi halaman; pengenalan suara menggunakan Web Speech API browser, ekspor CSV dan dialog cetak juga dibuat di sisi klien. Hal-hal ini bukan bukti bahwa data dikirim atau disimpan oleh backend.
 
@@ -14,10 +14,10 @@ Halaman demo sudah memiliki interaksi sisi browser. Data transaksi berasal dari 
 | Area | Kondisi yang ditemukan |
 |---|---|
 | Baseline aplikasi | Laravel `^13.17`, PHP `^8.3`, Blade, Vite, dan Tailwind CSS tersedia. |
-| Route | Hanya route `GET /`, yang merender halaman `welcome`. Tidak ditemukan route API produk. |
-| Model dan skema dasar | Model `User` Laravel serta migration untuk `users`, `password_reset_tokens`, `sessions`, `cache`, dan `jobs` tersedia. Belum ada model atau tabel transaksi, profil usaha, consent, maupun laporan. |
+| Route | Route `GET /` dan empat route API untuk intake serta aksi draft transaksi tersedia. |
+| Model dan skema dasar | Sembilan migration/model domain tersedia: `usaha`, `pengguna`, `persetujuan`, `sesi`, `pesan`, `transaksi`, `audit_log`, `preferensi_klasifikasi`, dan `laporan`. Scaffold `User` Laravel tetap terpisah/tidak dipakai oleh domain SoraFin. |
 | Demo UI | Halaman menampilkan dashboard, transaksi, input teks/suara, dan laporan demo. JavaScript mengelola transaksi dalam memori browser; aksi simpan, hapus, profil, dan pengaturan menyatakan hasilnya hanya untuk sesi demo. |
-| Pengujian | Ada satu feature test untuk konten halaman dan satu unit test contoh. Suite saat audit lulus: 2 tes, 8 assertion. |
+| Pengujian | Suite mencakup halaman demo, intake, idempotensi, fallback STT, penghapusan audio, ekstraksi LLM, dan aksi konfirmasi. Verifikasi terbaru: 22 tes lulus, 115 assertion. |
 
 Komponen Laravel bawaan tersebut dapat menjadi fondasi teknis, tetapi tidak berarti autentikasi produk, kepemilikan data, ataupun fitur pembukuan sudah selesai.
 
@@ -25,12 +25,12 @@ Komponen Laravel bawaan tersebut dapat menjadi fondasi teknis, tetapi tidak bera
 
 | Backlog | Status audit | Catatan |
 |---|---|---|
-| BE-00 — Baseline dan keputusan lintas tim | **Sebagian** | Versi framework dan kondisi repository sudah dapat dikonfirmasi. Keputusan produk/arsitektur yang tercantum di bawah masih terbuka. |
-| BE-01 — Kontrak API dan model data | **Belum dimulai** | Belum ada kontrak API atau schema data bisnis yang disetujui. |
-| BE-02 — Autentikasi, sesi, dan consent | **Belum dimulai** | Infrastruktur Laravel dasar tersedia; route dan alur autentikasi/consent CatatSuara belum ada. |
-| BE-03 — Penerimaan teks/audio | **Belum dimulai** | Tidak ada endpoint intake, validasi upload, atau penyimpanan audio privat. Pengenalan suara demo dilakukan browser, bukan backend. |
-| BE-04 — STT dan ekstraksi draft | **Belum dimulai** | Tidak ditemukan integrasi provider STT/LLM atau validasi schema hasil ekstraksi. |
-| BE-05 — Konfirmasi dan ledger | **Belum dimulai** | Tidak ada alur draft/konfirmasi dan penyimpanan transaksi bisnis di database. |
+| BE-00 — Baseline dan keputusan lintas tim | **Sebagian** | Backend mengonfirmasi Laravel 13 + Blade/Vite, batas audio 180 detik/25.000.000 byte/MIME WebM atau MP4, autentikasi dan consent wajib sebelum rilis, serta LLM Groq sebagai default sementara. SRS final dan persetujuan Product/Frontend masih diperlukan. |
+| BE-01 — Kontrak API dan model data | **Sebagian** | Sembilan tabel/model inti dan kontrak JSON ekstraksi awal tersedia. Draft route, request/response, idempotensi, status, dan error dicatat dalam [API-CONTRACT.md](./API-CONTRACT.md); signoff lintas tim dan keputusan TBD masih diperlukan. |
+| BE-02 — Autentikasi, sesi, dan consent | **Sebagian** | Route API memeriksa bearer token terhadap hash sesi, masa berlaku, pencabutan, dan status pengguna. Login/penerbitan sesi serta alur consent belum tersedia. |
+| BE-03 — Penerimaan teks/audio | **Sebagian** | Endpoint menerima teks/audio, membatasi byte dan MIME di server, dan memeriksa durasi menggunakan ffprobe. Jika ffprobe tidak tersedia, audio ditolak dengan error yang jelas. |
+| BE-04 — STT dan ekstraksi draft | **Sebagian** | Intake audio memanggil Groq dengan fallback OpenAI dan menghapus file sementara. `TransactionExtractor` memanggil LLM, memakai `TransactionExtractionSchema`, preferensi klasifikasi, tanggal hari ini, dan penanda field kosong/ragu. Suite tes kini lulus; keputusan provider/biaya dan pengujian akurasi produk masih perlu ditutup. |
+| BE-05 — Konfirmasi dan ledger | **Sebagian** | Draft dapat diubah, disimpan, atau dibatalkan dengan audit log; koreksi klasifikasi memperbarui preferensi. |
 | BE-06 — API ledger/dashboard | **Belum dimulai** | Tidak ada endpoint atau agregasi dashboard berbasis data pengguna. |
 | BE-07 — Laporan | **Belum dimulai** | Tidak ada generator laporan server; fitur demo hanya ekspor CSV dan membuka dialog cetak browser. |
 | BE-08 — Ekspor, penghapusan, privasi, retensi | **Belum dimulai** | Tidak ditemukan implementasi pengelolaan data akun atau kebijakan retensi aplikasi. |
@@ -44,11 +44,11 @@ Status di atas adalah hasil inspeksi repository, bukan klaim bahwa pekerjaan di 
 
 Sebelum menetapkan kontrak atau schema yang bergantung padanya, perlu ada keputusan yang disetujui oleh pemilik terkait:
 
-- SRS final dan scope MVP, termasuk apakah akun dan consent wajib untuk peluncuran.
-- Kontrak API, versi, format error, serta koordinasi perubahan dengan Frontend.
+- SRS final dan scope MVP. Scope auth/consent dikonfirmasi wajib sebelum rilis, tetapi metode dan copy belum disetujui.
+- Signoff kontrak API, versi, contoh integrasi, dan koordinasi perubahan dengan Frontend; standardisasi error dijadwalkan pada BE-09.
 - Database, autentikasi, kepemilikan data, backup, retensi, dan kontrol enkripsi.
-- Provider/model STT dan LLM, lokasi pemrosesan, timeout/retry, biaya, serta penghapusan audio.
-- Penyelarasan batas audio: pitch deck menyebut 3 menit, sementara SRS lama menyebut 60 detik.
+- Provider/model STT final dan LLM, lokasi pemrosesan, timeout/retry, biaya, serta penghapusan/retensi audio dan transcript. Default LLM Groq saat ini hanya sementara.
+- SRS final perlu diselaraskan dengan batas audio Backend yang dikonfirmasi: 3 menit, 25.000.000 byte desimal, MIME `audio/webm`/`audio/mp4`; SRS lama menyebut 60 detik.
 - Aturan timezone, periode, mata uang, pembulatan, dan perhitungan laporan.
 - Keputusan Product/ahli tentang format laporan dan klaim SAK EMKM/KUR.
 - Keputusan apakah entitlement dan pembayaran termasuk scope.
@@ -57,14 +57,16 @@ Dokumen pendukung dan pemilik keputusan belum tersedia di repository. Jangan men
 
 ## Urutan tindak lanjut
 
-1. Tutup BE-00 bersama Product dan Frontend: dapatkan SRS final serta keputusan baseline yang diperlukan.
-2. Kerjakan BE-01 sebagai kontrak API dan model data yang disepakati bersama Frontend.
-3. Lanjutkan BE-02 sampai BE-09 sesuai dependensi di [tasks.md](./tasks.md), dengan tes pada setiap perilaku yang dibangun.
-4. Ukur target akurasi, durasi laporan, dan kesiapan pilot dengan dataset serta kondisi uji yang disetujui; jangan mengklaim target tercapai tanpa hasil ukur.
+1. Tutup sisa BE-00 bersama Product dan Frontend: finalisasi SRS, provider, privasi, dan keputusan produk yang masih TBD.
+2. Review/sign off draft [API-CONTRACT.md](./API-CONTRACT.md) bersama Frontend dan Product; catat perubahan kontrak sebelum BE-02.
+3. Lengkapi BE-02: alur penerbitan/pencabutan sesi, login, dan consent sesuai keputusan produk.
+4. Lanjutkan BE-06 sampai BE-10 sesuai dependensi di [tasks.md](./tasks.md), dengan tes pada setiap perilaku yang dibangun.
+5. Ukur target akurasi, durasi laporan, dan kesiapan pilot dengan dataset serta kondisi uji yang disetujui; jangan mengklaim target tercapai tanpa hasil ukur.
 
-## Verifikasi saat audit
+## Verifikasi
 
-- `php artisan route:list --except-vendor --no-ansi`: satu route aplikasi, `GET /`.
-- `php artisan test`: lulus, 2 tes dan 8 assertion.
+- `php artisan route:list --except-vendor --no-ansi`: lima route aplikasi, termasuk empat route API.
+- `php artisan test`: lulus, 22 tes dan 115 assertion.
+- `php artisan migrate:status` belum dapat dijalankan pada database lokal karena file `database/database.sqlite` belum tersedia; migrasi tetap dijalankan oleh feature tests menggunakan SQLite in-memory.
 
-Hasil ini hanya merekam kondisi saat audit dan perlu diperbarui ketika implementasi atau keputusan produk berubah.
+Durasi hanya dapat diperiksa jika executable ffprobe tersedia pada server; validasi tidak memakai durasi yang dikirim klien. Batas ukuran memakai byte desimal `25_000_000`, dan MIME yang diterima adalah `audio/webm` serta `audio/mp4`. Kode yang belum di-commit dan keberadaan tes tidak membuktikan kesiapan rilis. Hasil audit dan verifikasi perlu diperbarui ketika implementasi atau keputusan produk berubah.
