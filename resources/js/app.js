@@ -1,351 +1,395 @@
-//
-const onboarding = document.querySelector('#onboarding');
-const mainApp = document.querySelector('#main-app');
-const toast = document.querySelector('#toast');
-const aiModal = document.querySelector('#ai-modal');
-const transactionList = document.querySelector('#transaction-list');
-const manualText = document.querySelector('#manual-text');
-const transactionAmount = document.querySelector('#transaction-amount');
-const transactionName = document.querySelector('#transaction-name');
-const transactionQuantity = document.querySelector('#transaction-quantity');
-const transcriptText = document.querySelector('#transcript-text');
-let selectedWallet = 'usaha';
-let transactionType = 'expense';
-let editingCard = null;
-let toastTimeout;
+const pageTitles = {
+    home: 'Beranda',
+    transactions: 'Transaksi',
+    reports: 'Laporan KUR',
+    settings: 'Pengaturan',
+};
 
-function showToast(message) {
+const transactions = [
+    { id: 1, description: 'Penjualan minyak goreng 2L', date: 'Hari ini, 10:42', category: 'Penjualan', wallet: 'Kas Usaha', amount: 34000, type: 'income', source: 'Suara AI' },
+    { id: 2, description: 'Belanja minyak goreng', date: 'Hari ini, 09:18', category: 'Belanja dagangan', wallet: 'Kas Usaha', amount: 85000, type: 'expense', source: 'Teks' },
+    { id: 3, description: 'Penjualan paket sembako', date: 'Kemarin, 16:20', category: 'Penjualan', wallet: 'Kas Usaha', amount: 320000, type: 'income', source: 'Suara AI' },
+    { id: 4, description: 'Bayar listrik rumah', date: 'Kemarin, 19:40', category: 'Operasional', wallet: 'Kas Pribadi', amount: 150000, type: 'expense', source: 'Suara AI' },
+    { id: 5, description: 'Beli bensin motor', date: '23 Okt 2024, 08:15', category: 'Transportasi', wallet: 'Kas Pribadi', amount: 20000, type: 'expense', source: 'Teks' },
+];
+
+const modal = document.querySelector('#transaction-modal');
+const onboardingModal = document.querySelector('#onboarding-modal');
+const transactionForm = document.querySelector('#transaction-form');
+const toast = document.querySelector('#toast-message');
+let editingTransactionId = null;
+let toastTimer;
+let recognition = null;
+
+const formatRupiah = (amount) => new Intl.NumberFormat('id-ID').format(amount);
+
+const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;',
+}[character]));
+
+const transactionCategoryClass = (transaction) => {
+    if (transaction.type === 'income') {
+        return 'category-pill';
+    }
+
+    return transaction.wallet === 'Kas Pribadi' ? 'category-pill category-personal' : 'category-pill category-expense';
+};
+
+const renderTransactionRow = (transaction, showActions = false) => {
+    const isIncome = transaction.type === 'income';
+    const amountClass = isIncome ? 'amount-positive' : 'amount-negative';
+    const sign = isIncome ? '+' : '−';
+    const walletClass = transaction.wallet === 'Kas Pribadi' ? 'wallet-pill wallet-personal' : 'wallet-pill';
+    const actions = showActions
+        ? `<td class="action-cell"><button class="row-action" data-edit="${transaction.id}" aria-label="Ubah ${escapeHtml(transaction.description)}">✎</button><button class="row-action" data-delete="${transaction.id}" aria-label="Hapus ${escapeHtml(transaction.description)}">×</button></td>`
+        : '';
+
+    return `<tr>
+        <td><span class="table-item"><span class="table-icon ${isIncome ? 'sales-icon' : 'expense-icon'}">${isIncome ? '↗' : '↓'}</span><span><strong>${escapeHtml(transaction.description)}</strong><small>Dicatat melalui ${escapeHtml(transaction.source)}</small></span></span></td>
+        <td>${escapeHtml(transaction.date)}</td>
+        <td><span class="${transactionCategoryClass(transaction)}">${escapeHtml(transaction.category)}</span></td>
+        <td><span class="${walletClass}">${escapeHtml(transaction.wallet)}</span></td>
+        <td class="align-right ${amountClass}">${sign}Rp ${formatRupiah(transaction.amount)}</td>
+        ${actions}
+    </tr>`;
+};
+
+const renderTransactions = () => {
+    const recent = document.querySelector('#recent-transactions');
+    const list = document.querySelector('#transaction-list');
+    const searchTerm = document.querySelector('#transaction-search').value.trim().toLocaleLowerCase('id');
+    const selectedWallet = document.querySelector('#wallet-filter').value;
+    const selectedType = document.querySelector('#type-filter').value;
+    const filteredTransactions = transactions.filter((transaction) => {
+        const matchesSearch = `${transaction.description} ${transaction.category}`.toLocaleLowerCase('id').includes(searchTerm);
+        const matchesWallet = selectedWallet === 'all' || transaction.wallet === selectedWallet;
+        const matchesType = selectedType === 'all' || transaction.type === selectedType;
+
+        return matchesSearch && matchesWallet && matchesType;
+    });
+
+    recent.innerHTML = transactions.slice(0, 3).map((transaction) => renderTransactionRow(transaction)).join('');
+    list.innerHTML = filteredTransactions.map((transaction) => renderTransactionRow(transaction, true)).join('');
+    document.querySelector('#empty-transactions').hidden = filteredTransactions.length > 0;
+    document.querySelector('.ledger-table').hidden = filteredTransactions.length === 0;
+    document.querySelector('#transaction-count').textContent = `Menampilkan ${filteredTransactions.length} dari ${transactions.length} transaksi demo`;
+    document.querySelector('#saved-count').textContent = String(142 + transactions.length - 5);
+};
+
+const showToast = (message) => {
     toast.textContent = message;
     toast.classList.add('is-visible');
-    window.clearTimeout(toastTimeout);
-    toastTimeout = window.setTimeout(() => toast.classList.remove('is-visible'), 2800);
-}
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 3000);
+};
 
-function setScreen(screenName) {
-    document.querySelectorAll('.app-screen').forEach((screen) => {
-        screen.hidden = screen.dataset.screen !== screenName;
+const navigateTo = (viewName) => {
+    if (!pageTitles[viewName]) {
+        return;
+    }
+
+    document.querySelectorAll('[data-view]').forEach((panel) => {
+        panel.hidden = panel.dataset.view !== viewName;
+        panel.classList.toggle('is-visible', panel.dataset.view === viewName);
     });
 
-    document.querySelectorAll('.nav-item').forEach((item) => {
-        const isActive = item.dataset.nav === screenName;
-        item.classList.toggle('is-active', isActive);
-        item.setAttribute('aria-current', isActive ? 'page' : 'false');
-    });
+    document.querySelectorAll('[data-nav]').forEach((button) => {
+        const isCurrent = button.dataset.nav === viewName;
+        button.classList.toggle('is-active', isCurrent);
 
-    document.querySelector('#floating-add').hidden = screenName !== 'home';
-    document.querySelector('.screen-content').scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-function openAiModal(text = '') {
-    if (text) {
-        transcriptText.textContent = `“${text}”`;
-        transactionName.value = text;
-        transactionQuantity.value = '1 item';
-
-        const amountMatch = text.match(/(\d+(?:[.,]\d+)?)\s*(rb|ribu|jt|juta)?/i);
-        if (amountMatch) {
-            const amount = Number(amountMatch[1].replace(',', '.'));
-            const multiplier = /^(rb|ribu)$/i.test(amountMatch[2] ?? '')
-                ? 1000
-                : /^(jt|juta)$/i.test(amountMatch[2] ?? '')
-                    ? 1000000
-                    : 1;
-            transactionAmount.value = String(Math.round(amount * multiplier));
+        if (isCurrent) {
+            button.setAttribute('aria-current', 'page');
+        } else {
+            button.removeAttribute('aria-current');
         }
+    });
 
-        const isIncome = /\b(jual|jualan|terima|pemasukan)\b/i.test(text);
-        setTransactionType(isIncome ? 'income' : 'expense');
-        setWallet(/\b(pribadi|personal)\b/i.test(text) ? 'pribadi' : 'usaha');
+    document.querySelector('#page-title').textContent = pageTitles[viewName];
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+const closeModal = (dialog) => {
+    dialog.hidden = true;
+    document.body.classList.remove('modal-open');
+};
+
+const openModal = (dialog) => {
+    modal.hidden = dialog !== modal;
+    onboardingModal.hidden = dialog !== onboardingModal;
+    document.body.classList.add('modal-open');
+    window.setTimeout(() => {
+        const firstInput = dialog.querySelector('input, select, button');
+        firstInput?.focus();
+    }, 0);
+};
+
+const parseSpokenAmount = (description) => {
+    const amounts = [...description.matchAll(/(\d+(?:[.,]\d+)?)\s*(juta|jt|ribu|rb)?/gi)];
+    const amountMatch = [...amounts].reverse().find((match) => match[2]) ?? amounts.at(-1);
+
+    if (!amountMatch) {
+        return '';
     }
 
-    aiModal.hidden = false;
-    document.body.style.overflow = 'hidden';
-    document.querySelector('#close-modal').focus();
-}
+    const numericAmount = Number(amountMatch[1].replace(',', '.'));
+    const multiplier = /juta|jt/i.test(amountMatch[2] ?? '') ? 1000000 : /ribu|rb/i.test(amountMatch[2] ?? '') ? 1000 : 1;
 
-function closeAiModal() {
-    aiModal.hidden = true;
-    document.body.style.overflow = '';
-}
+    return String(Math.round(numericAmount * multiplier));
+};
 
-function setTransactionType(type) {
-    transactionType = type;
-    document.querySelector('#type-expense').classList.toggle('is-expense', type === 'expense');
-    document.querySelector('#type-income').classList.toggle('is-income', type === 'income');
-}
+const prepareTransaction = (description = '', amount = '') => {
+    editingTransactionId = null;
+    transactionForm.reset();
+    document.querySelector('#transaction-modal-title').textContent = 'Catat transaksi';
+    document.querySelector('#voice-transcript').textContent = description || 'Ketik transaksi Anda, lalu simpan ke buku kas.';
+    document.querySelector('#transaction-description').value = description;
+    document.querySelector('#transaction-amount').value = amount || parseSpokenAmount(description);
+    document.querySelector('#transaction-type').value = /\b(jual|penjualan|terjual|pemasukan)\b/i.test(description) ? 'income' : 'expense';
+    document.querySelector('#transaction-wallet').value = /\b(pribadi|rumah)\b/i.test(description) ? 'Kas Pribadi' : 'Kas Usaha';
+    openModal(modal);
+};
 
-function setWallet(wallet) {
-    selectedWallet = wallet;
-    document.querySelectorAll('[data-wallet-choice]').forEach((choice) => {
-        choice.classList.toggle('is-selected', choice.dataset.walletChoice === wallet);
-    });
-}
+const exportCsv = () => {
+    const rows = [
+        ['Deskripsi', 'Tanggal', 'Kategori', 'Dompet', 'Jenis', 'Nominal'],
+        ...transactions.map((transaction) => [
+            transaction.description,
+            transaction.date,
+            transaction.category,
+            transaction.wallet,
+            transaction.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
+            transaction.amount,
+        ]),
+    ];
+    const csv = `\uFEFF${rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n')}`;
+    const file = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    const fileUrl = URL.createObjectURL(file);
 
-function formatRupiah(amount) {
-    return new Intl.NumberFormat('id-ID').format(amount);
-}
-
-function updateTodayCount() {
-    const children = [...transactionList.children];
-    const yesterdayHeading = transactionList.querySelector('.yesterday-heading');
-    const todayTransactions = children
-        .slice(0, children.indexOf(yesterdayHeading))
-        .filter((child) => child.classList.contains('transaction-card'));
-    document.querySelector('.group-heading .count-pill').textContent = `${todayTransactions.length} entri`;
-}
-
-function createTransactionCard({ name, amount, wallet, type }) {
-    const card = document.createElement('article');
-    card.className = 'transaction-card';
-    card.dataset.wallet = wallet;
-    card.dataset.search = name.toLocaleLowerCase('id-ID');
-    card.dataset.type = type;
-    card.dataset.amount = String(amount);
-
-    const icon = document.createElement('span');
-    icon.className = `category-icon ${type === 'income' ? 'category-green' : 'category-red'}`;
-    icon.textContent = type === 'income' ? '♧' : '▣';
-
-    const details = document.createElement('div');
-    details.className = 'transaction-main';
-
-    const title = document.createElement('strong');
-    title.textContent = name;
-
-    const validation = document.createElement('span');
-    validation.className = 'tag tag-green';
-    validation.textContent = '◉ Tervalidasi';
-
-    const metadata = document.createElement('div');
-    metadata.className = 'transaction-meta';
-    const walletTag = document.createElement('span');
-    walletTag.className = 'tag tag-blue';
-    walletTag.textContent = `• Kas ${wallet === 'usaha' ? 'Usaha' : 'Pribadi'}`;
-    const source = document.createElement('small');
-    source.textContent = '🎙 Suara AI · Baru saja';
-    metadata.append(walletTag, source);
-    details.append(title, validation, metadata);
-
-    const value = document.createElement('strong');
-    value.className = `transaction-amount ${type === 'income' ? 'positive-text' : 'negative-text'}`;
-    value.textContent = `${type === 'income' ? '+' : '−'}Rp ${formatRupiah(amount)}`;
-
-    const more = document.createElement('button');
-    more.className = 'more-button';
-    more.type = 'button';
-    more.setAttribute('aria-label', 'Opsi transaksi');
-    more.textContent = '⋮';
-
-    const footer = document.createElement('div');
-    footer.className = 'transaction-footer';
-    const timestamp = document.createElement('small');
-    timestamp.textContent = '◴ Terakhir diubah Baru saja';
-    const edit = document.createElement('button');
-    edit.type = 'button';
-    edit.textContent = '✎ Edit Nominal';
-    edit.addEventListener('click', () => {
-        editingCard = card;
-        transactionName.value = name;
-        transactionAmount.value = String(amount);
-        setTransactionType(type);
-        setWallet(wallet);
-        openAiModal();
-    });
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'delete-entry';
-    remove.textContent = '▤ Hapus';
-    footer.append(timestamp, edit, remove);
-    card.append(icon, details, value, more, footer);
-
-    return card;
-}
-
-document.querySelector('#start-app').addEventListener('click', () => {
-    if (!document.querySelector('#privacy-consent').checked) {
-        showToast('Mohon setujui pemrosesan data untuk melanjutkan.');
-        return;
-    }
-
-    const businessName = document.querySelector('#business-name').value.trim();
-    if (!businessName) {
-        showToast('Nama usaha tidak boleh kosong.');
-        document.querySelector('#business-name').focus();
-        return;
-    }
-
-    const initials = businessName
-        .split(/\s+/)
-        .slice(0, 2)
-        .map((word) => word.charAt(0).toLocaleUpperCase('id-ID'))
-        .join('');
-    document.querySelector('#header-title').textContent = businessName;
-    document.querySelector('#header-mark').textContent = initials;
-    onboarding.hidden = true;
-    mainApp.hidden = false;
-    setScreen('home');
-});
-
-document.querySelectorAll('.choice').forEach((choice) => {
-    choice.addEventListener('click', () => {
-        document.querySelectorAll('.choice').forEach((item) => item.classList.remove('is-selected'));
-        choice.classList.add('is-selected');
-    });
-});
+    link.href = fileUrl;
+    link.download = 'sorafin-transaksi-demo.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(fileUrl);
+    showToast('File CSV transaksi demo berhasil diunduh.');
+};
 
 document.querySelectorAll('[data-nav]').forEach((button) => {
-    button.addEventListener('click', () => setScreen(button.dataset.nav));
+    button.addEventListener('click', () => navigateTo(button.dataset.nav));
 });
 
-document.querySelector('#open-ai').addEventListener('click', () => openAiModal());
-document.querySelector('#close-modal').addEventListener('click', closeAiModal);
-document.querySelector('#cancel-modal').addEventListener('click', closeAiModal);
+document.querySelectorAll('[data-open-transaction]').forEach((button) => {
+    button.addEventListener('click', () => prepareTransaction());
+});
 
-aiModal.addEventListener('click', (event) => {
-    if (event.target === aiModal) {
-        closeAiModal();
-    }
+document.querySelectorAll('[data-open-onboarding]').forEach((button) => {
+    button.addEventListener('click', () => openModal(onboardingModal));
+});
+
+document.querySelectorAll('[data-close-modal]').forEach((button) => {
+    button.addEventListener('click', () => closeModal(button.closest('.modal-backdrop')));
+});
+
+document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+    backdrop.addEventListener('click', (event) => {
+        if (event.target === backdrop) {
+            closeModal(backdrop);
+        }
+    });
 });
 
 document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !aiModal.hidden) {
-        closeAiModal();
-    }
-});
-
-document.querySelector('#type-expense').addEventListener('click', () => setTransactionType('expense'));
-document.querySelector('#type-income').addEventListener('click', () => setTransactionType('income'));
-
-document.querySelectorAll('[data-wallet-choice]').forEach((choice) => {
-    choice.addEventListener('click', () => setWallet(choice.dataset.walletChoice));
-});
-
-document.querySelectorAll('[data-fill]').forEach((button) => {
-    button.addEventListener('click', () => {
-        manualText.value = button.dataset.fill;
-        manualText.focus();
-    });
-});
-
-document.querySelector('#manual-entry').addEventListener('submit', (event) => {
-    event.preventDefault();
-    const text = manualText.value.trim();
-    if (!text) {
-        showToast('Ketik transaksi yang ingin dicatat terlebih dahulu.');
-        manualText.focus();
-        return;
-    }
-
-    openAiModal(text);
-});
-
-document.querySelector('#save-transaction').addEventListener('click', () => {
-    const name = transactionName.value.trim();
-    const amount = Number(transactionAmount.value);
-    if (!name || !Number.isFinite(amount) || amount <= 0) {
-        showToast('Isi nama aktivitas dan nominal transaksi yang valid.');
-        return;
-    }
-
-    const transaction = { name, amount, wallet: selectedWallet, type: transactionType };
-    const card = createTransactionCard(transaction);
-    if (editingCard) {
-        editingCard.replaceWith(card);
-        editingCard = null;
-    } else {
-        const yesterdayHeading = transactionList.querySelector('.yesterday-heading');
-        transactionList.insertBefore(card, yesterdayHeading);
-        updateTodayCount();
-    }
-
-    const activeFilter = document.querySelector('[data-filter].is-active')?.dataset.filter ?? 'all';
-    card.hidden = activeFilter !== 'all' && card.dataset.wallet !== activeFilter;
-    document.querySelector('.recent-copy strong').textContent = name;
-    document.querySelector('.recent-value strong').textContent = `${transactionType === 'income' ? '+' : '−'}Rp ${formatRupiah(amount)}`;
-    document.querySelector('.recent-value strong').className = transactionType === 'income' ? 'positive-text' : 'negative-text';
-    const recentMeta = document.querySelector('.recent-copy small');
-    recentMeta.replaceChildren(document.createTextNode('Baru saja '));
-    const walletTag = document.createElement('span');
-    walletTag.className = 'tag tag-blue';
-    walletTag.textContent = selectedWallet === 'usaha' ? 'Usaha' : 'Pribadi';
-    recentMeta.append(walletTag);
-    manualText.value = '';
-    closeAiModal();
-    showToast('Transaksi berhasil disimpan ke buku kas.');
-});
-
-document.querySelector('#manual-correction').addEventListener('click', () => {
-    transactionName.focus();
-    showToast('Silakan koreksi nama, jumlah, atau nominal transaksi.');
-});
-
-document.querySelectorAll('[data-filter]').forEach((filter) => {
-    filter.addEventListener('click', () => {
-        document.querySelectorAll('[data-filter]').forEach((item) => item.classList.remove('is-active'));
-        filter.classList.add('is-active');
-        transactionList.querySelectorAll('.transaction-card').forEach((card) => {
-            card.hidden = filter.dataset.filter !== 'all' && card.dataset.wallet !== filter.dataset.filter;
-        });
-    });
-});
-
-document.querySelector('#reset-filters').addEventListener('click', () => {
-    document.querySelectorAll('[data-filter]').forEach((filter) => {
-        filter.classList.toggle('is-active', filter.dataset.filter === 'all');
-    });
-    transactionList.querySelectorAll('.transaction-card').forEach((card) => {
-        card.hidden = false;
-    });
-});
-
-transactionList.addEventListener('click', (event) => {
-    const deleteButton = event.target.closest('.delete-entry');
-    if (!deleteButton) {
-        return;
-    }
-
-    const card = deleteButton.closest('.transaction-card');
-    if (card && window.confirm('Hapus transaksi ini dari buku kas?')) {
-        card.remove();
-        updateTodayCount();
-        showToast('Transaksi berhasil dihapus.');
-    }
-});
-
-document.querySelector('#download-report').addEventListener('click', () => {
-    window.print();
-});
-
-document.querySelector('#export-data').addEventListener('click', () => {
-    const rows = [
-        ['Nama transaksi', 'Dompet', 'Jenis', 'Nominal'],
-        ['Penjualan Paket Sembako', 'Usaha', 'Pemasukan', '320000'],
-        ['Belanja Minyak Goreng 2 Jerigen', 'Usaha', 'Pengeluaran', '180000'],
-        ['Bayar Listrik Rumah', 'Pribadi', 'Pengeluaran', '150000'],
-        ...[...transactionList.querySelectorAll('.transaction-card[data-amount]')].map((card) => [
-            card.querySelector('.transaction-main > strong').textContent,
-            card.dataset.wallet === 'usaha' ? 'Usaha' : 'Pribadi',
-            card.dataset.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
-            card.dataset.amount,
-        ]),
-    ];
-    const csv = rows.map((row) => row.map((value) => `"${value.replaceAll('"', '""')}"`).join(',')).join('\r\n');
-    const file = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(file);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'catatsuara-transaksi.csv';
-    link.click();
-    URL.revokeObjectURL(url);
-    showToast('Data transaksi berhasil diekspor sebagai CSV.');
-});
-
-document.querySelector('#delete-account').addEventListener('click', () => {
-    if (window.confirm('Hapus akun dan seluruh data suara secara permanen? Tindakan ini tidak dapat dibatalkan.')) {
-        showToast('Penghapusan akun harus dikonfirmasi melalui layanan akun.');
+    if (event.key === 'Escape') {
+        document.querySelectorAll('.modal-backdrop:not([hidden])').forEach(closeModal);
     }
 });
 
 document.querySelectorAll('[data-toast]').forEach((button) => {
     button.addEventListener('click', () => showToast(button.dataset.toast));
 });
+
+document.querySelector('#transaction-search').addEventListener('input', renderTransactions);
+document.querySelector('#wallet-filter').addEventListener('change', renderTransactions);
+document.querySelector('#type-filter').addEventListener('change', renderTransactions);
+document.querySelector('#reset-filters').addEventListener('click', () => {
+    document.querySelector('#transaction-search').value = '';
+    document.querySelector('#wallet-filter').value = 'all';
+    document.querySelector('#type-filter').value = 'all';
+    renderTransactions();
+});
+
+document.querySelector('#transaction-list').addEventListener('click', (event) => {
+    const editButton = event.target.closest('[data-edit]');
+    const deleteButton = event.target.closest('[data-delete]');
+
+    if (editButton) {
+        const transaction = transactions.find((item) => item.id === Number(editButton.dataset.edit));
+
+        if (transaction) {
+            editingTransactionId = transaction.id;
+            document.querySelector('#transaction-modal-title').textContent = 'Ubah transaksi';
+            document.querySelector('#voice-transcript').textContent = 'Perbarui rincian transaksi demo Anda.';
+            document.querySelector('#transaction-description').value = transaction.description;
+            document.querySelector('#transaction-amount').value = transaction.amount;
+            document.querySelector('#transaction-type').value = transaction.type;
+            document.querySelector('#transaction-wallet').value = transaction.wallet;
+            openModal(modal);
+        }
+    }
+
+    if (deleteButton) {
+        const transactionId = Number(deleteButton.dataset.delete);
+        const transactionIndex = transactions.findIndex((item) => item.id === transactionId);
+
+        if (transactionIndex !== -1 && window.confirm('Hapus transaksi demo ini?')) {
+            transactions.splice(transactionIndex, 1);
+            renderTransactions();
+            showToast('Transaksi demo berhasil dihapus.');
+        }
+    }
+});
+
+transactionForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const description = document.querySelector('#transaction-description').value.trim();
+    const amount = Number(document.querySelector('#transaction-amount').value);
+
+    if (!description || !Number.isSafeInteger(amount) || amount < 1) {
+        showToast('Masukkan deskripsi dan nominal rupiah yang valid.');
+        return;
+    }
+
+    const transaction = {
+        id: editingTransactionId ?? Date.now(),
+        description,
+        date: 'Hari ini, baru saja',
+        category: document.querySelector('#transaction-type').value === 'income' ? 'Penjualan' : 'Belanja dagangan',
+        wallet: document.querySelector('#transaction-wallet').value,
+        amount,
+        type: document.querySelector('#transaction-type').value,
+        source: 'Teks',
+    };
+
+    if (editingTransactionId === null) {
+        transactions.unshift(transaction);
+    } else {
+        const index = transactions.findIndex((item) => item.id === editingTransactionId);
+
+        if (index !== -1) {
+            transactions[index] = transaction;
+        }
+    }
+
+    renderTransactions();
+    closeModal(modal);
+    showToast(editingTransactionId === null ? 'Transaksi demo tersimpan untuk sesi ini.' : 'Perubahan transaksi demo tersimpan.');
+    editingTransactionId = null;
+});
+
+document.querySelector('#quick-entry-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const description = document.querySelector('#quick-entry').value.trim();
+
+    if (description) {
+        prepareTransaction(description);
+    }
+});
+
+document.querySelectorAll('[data-voice-example]').forEach((button) => {
+    button.addEventListener('click', () => prepareTransaction(button.dataset.voiceExample));
+});
+
+document.querySelector('#voice-button').addEventListener('click', () => {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+        showToast('Pengenalan suara tidak tersedia di browser ini. Gunakan input manual.');
+        return;
+    }
+
+    if (recognition) {
+        recognition.stop();
+    }
+
+    recognition = new SpeechRecognition();
+    recognition.lang = 'id-ID';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+    const button = document.querySelector('#voice-button');
+    const state = document.querySelector('#voice-state');
+    const hint = document.querySelector('#voice-hint');
+
+    recognition.onstart = () => {
+        button.classList.add('is-listening');
+        state.textContent = 'Mendengarkan...';
+        hint.textContent = 'Ucapkan satu transaksi dengan jelas';
+    };
+
+    recognition.onresult = (event) => {
+        const description = event.results[0][0].transcript.trim();
+        prepareTransaction(description, parseSpokenAmount(description));
+        showToast('Periksa deskripsi dan nominal sebelum menyimpan.');
+    };
+
+    recognition.onerror = (event) => {
+        showToast(event.error === 'not-allowed'
+            ? 'Akses mikrofon ditolak. Anda tetap bisa mengetik transaksi.'
+            : 'Suara belum tertangkap. Silakan coba lagi atau gunakan input manual.');
+    };
+
+    recognition.onend = () => {
+        button.classList.remove('is-listening');
+        state.textContent = 'Bicara untuk mulai';
+        hint.textContent = 'Bahasa Indonesia · Otomatis';
+    };
+
+    recognition.start();
+});
+
+document.querySelector('#profile-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const shopName = document.querySelector('#shop-name-input').value.trim();
+
+    if (!shopName) {
+        showToast('Nama usaha tidak boleh kosong.');
+        return;
+    }
+
+    document.querySelector('.shop-copy strong').textContent = shopName;
+    document.querySelector('.profile-button > span:nth-child(2)').textContent = shopName;
+    document.querySelector('.shop-profile h3').textContent = shopName;
+    closeModal(onboardingModal);
+    showToast('Profil diperbarui untuk sesi demo ini.');
+});
+
+document.querySelector('#export-transactions').addEventListener('click', exportCsv);
+document.querySelector('#export-backup').addEventListener('click', exportCsv);
+
+document.querySelector('#download-report').addEventListener('click', () => {
+    showToast('Gunakan “Simpan sebagai PDF” pada dialog cetak browser.');
+    window.setTimeout(() => window.print(), 250);
+});
+
+document.querySelector('#clear-data').addEventListener('click', () => {
+    if (!window.confirm('Hapus semua transaksi demo dari sesi browser ini?')) {
+        return;
+    }
+
+    transactions.splice(0, transactions.length);
+    renderTransactions();
+    showToast('Transaksi demo sudah dihapus dari tampilan ini.');
+});
+
+document.querySelectorAll('.toggle-input').forEach((toggle) => {
+    toggle.addEventListener('change', () => {
+        const settingName = toggle.getAttribute('aria-label');
+        showToast(`${settingName} ${toggle.checked ? 'diaktifkan' : 'dinonaktifkan'} untuk sesi demo.`);
+    });
+});
+
+renderTransactions();
