@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Pengguna;
+use App\Models\Persetujuan;
 use App\Models\Sesi;
 use App\Models\Usaha;
 use App\Services\STT\AudioDurationInspector;
@@ -295,6 +296,12 @@ class TransactionIntakeTest extends TestCase
             'email_terenkripsi' => 'encrypted-test-email',
             'email_hash' => hash('sha256', 'owner@example.test'),
             'nama' => 'Pemilik Uji',
+        ]);
+        Persetujuan::query()->create([
+            'id_pengguna' => $this->pengguna->id_pengguna,
+            'versi_pemberitahuan' => 'mvp-v1.0',
+            'waktu_persetujuan' => now(),
+            'status' => 'setuju',
         ]);
         $this->token = bin2hex(random_bytes(32));
 

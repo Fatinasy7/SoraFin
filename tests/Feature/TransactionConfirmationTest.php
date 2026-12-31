@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\Pengguna;
+use App\Models\Persetujuan;
 use App\Models\Pesan;
 use App\Models\Sesi;
 use App\Models\Transaksi;
@@ -123,6 +124,12 @@ class TransactionConfirmationTest extends TestCase
             'email_terenkripsi' => 'encrypted-'.$email,
             'email_hash' => hash('sha256', $email),
             'nama' => 'Pemilik Uji',
+        ]);
+        Persetujuan::query()->create([
+            'id_pengguna' => $pengguna->id_pengguna,
+            'versi_pemberitahuan' => 'mvp-v1.0',
+            'waktu_persetujuan' => now(),
+            'status' => 'setuju',
         ]);
         $token = bin2hex(random_bytes(32));
 

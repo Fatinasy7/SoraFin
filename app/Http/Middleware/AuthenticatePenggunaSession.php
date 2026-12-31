@@ -29,8 +29,13 @@ class AuthenticatePenggunaSession
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
+        $session->forceFill([
+            'kedaluwarsa_pada' => now()->addDays((int) config('sorafin_auth.session_lifetime_days', 30)),
+        ])->saveQuietly();
+
         $pengguna = $session->pengguna;
         $request->setUserResolver(static fn () => $pengguna);
+        $request->attributes->set('pengguna_session', $session);
 
         return $next($request);
     }

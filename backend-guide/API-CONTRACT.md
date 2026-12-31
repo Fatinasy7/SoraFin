@@ -4,7 +4,7 @@
 **Diselaraskan:** 16 Desember 2026  
 **Rujukan:** [Product Requirements](../PRODUCT-REQUIREMENTS.md), [backlog Backend](./tasks.md)
 
-Dokumen ini mencatat perilaku API yang ada dan keputusan BE-00 yang dikonfirmasi Backend. Draft ini belum menggantikan SRS final atau persetujuan lintas tim. Perilaku implementasi dan keputusan produk yang masih terbuka dibedakan di bawah; jangan menganggap konfigurasi provider sebagai persetujuan produk.
+Dokumen ini mencatat perilaku API yang ada dan keputusan BE-00 yang ditetapkan pada SRS SoraFin v4.0 final (16 Desember 2026). Kontrak tetap draft sampai disetujui lintas tim. MVP_SoraFin masih berstatus draft untuk sign-off, sehingga perbedaan status dokumen dan rincian yang belum selaras tetap dicatat di bawah. Perilaku implementasi yang belum tersedia tidak dianggap selesai hanya karena sudah ditetapkan dalam SRS.
 
 ## 1. Baseline BE-00
 
@@ -12,10 +12,11 @@ Dokumen ini mencatat perilaku API yang ada dan keputusan BE-00 yang dikonfirmasi
 |---|---|---|
 | Framework | Laravel 13, PHP `^8.3`, Blade/Vite. Tidak migrasi ke Vue untuk MVP saat ini. | Dikonfirmasi Backend; review lintas tim tetap diperlukan |
 | Kanal | Web-first, mobile-first; PWA melalui browser. | Sesuai Product Requirements; detail instalasi/offline masih terbuka |
-| Audio | Maksimal 180 detik dan `25_000_000` byte desimal; MIME `audio/webm` dan `audio/mp4`. | Dikonfirmasi Backend; SRS lama yang menyebut 60 detik perlu diselaraskan |
+| Audio | Maksimal 180 detik dan `25_000_000` byte desimal; MIME resmi MVP `audio/webm`, `audio/mp4`, `audio/aac`, dan `audio/ogg`. | Ditetapkan SRS v4.0; implementasi Backend saat ini hanya menerima WebM/MP4. Dukungan MIME/codec perangkat perlu diselaraskan dan diuji dengan Frontend |
 | STT | Konfigurasi saat ini memakai Groq `whisper-large-v3-turbo`, fallback OpenAI. | Implementasi tersedia; provider, wilayah pemrosesan, biaya, timeout, dan retensi perlu persetujuan Product |
 | LLM | Default konfigurasi Groq `llama-3.1-8b-instant`. | Sementara; pilihan final belum disetujui |
-| Akun dan consent | Login dan consent wajib tersedia sebelum rilis. | Scope dikonfirmasi; metode login, umur sesi, teks/versi consent, dan pencabutan belum diputuskan |
+| Akun dan consent | Google OAuth 2.0 / OpenID Connect adalah metode login utama MVP; OTP email adalah opsional/menyusul. Consent eksplisit aktif `mvp-v1.0` wajib sebelum pemrosesan data. | SRS v4.0; endpoint BE-02 kini tersedia, perlu uji integrasi Google dan Frontend |
+| Sesi | Bearer token berlaku 30 hari sejak aktivitas terakhir (sliding expiration) atau sampai dicabut saat logout. | Middleware memperpanjang expiry 30 hari pada permintaan terautentikasi; endpoint logout perangkat saat ini/semua tersedia |
 | Transcript | Saat ini disimpan pada tabel `pesan` dan dikembalikan pada respons intake; tidak boleh masuk log aplikasi. | Perilaku saat ini dicatat; retensi, penghapusan, dan kebutuhan UI masih TBD |
 | Error API | Bentuk error saat ini didokumentasikan apa adanya. Standardisasi envelope ditunda ke BE-09. | Belum seragam |
 
@@ -25,10 +26,55 @@ Database produksi, backup/enkripsi, retensi data, aturan zona waktu/laporan, dan
 
 - Base path versi pertama: `/api/v1`.
 - Request dan response berupa JSON kecuali intake audio, yang memakai `multipart/form-data`.
-- Semua route produk yang tersedia saat ini memakai middleware sesi bearer. Klien mengirim `Authorization: Bearer <session-token>`. Token sesi tidak dikirim balik oleh route ini.
-- Middleware mencari hash SHA-256 token sesi dan menolak sesi tidak ditemukan, dicabut, belum aktif, kedaluwarsa, atau pengguna nonaktif dengan HTTP `401`.
-- Endpoint login/penerbitan/pencabutan sesi dan endpoint consent belum tersedia; akan ditentukan pada BE-02 setelah metode dan kebijakannya disetujui.
+- Semua route produk selain `POST /api/v1/auth/google` dan `GET /api/v1/consent/text` memerlukan middleware sesi bearer. Klien mengirim `Authorization: Bearer <session-token>`.
+- Middleware mencari SHA-256 token pada `sesi.token_hash`, menolak sesi tidak ditemukan, dicabut, belum aktif, kedaluwarsa, atau pengguna nonaktif dengan HTTP `401`, lalu menggeser expiry menjadi 30 hari dari aktivitas saat ini. Token mentah tidak disimpan atau dicatat.
+- Consent aktif `mvp-v1.0` harus sudah diberikan sebelum endpoint yang memproses data suara, teks, atau transaksi dapat digunakan. Teks dan versi ditetapkan server-side; checkbox UI tidak boleh tercentang secara default. Endpoint consent dan logout tetap dapat digunakan tanpa consent aktif.
+- Google login menerima credential ID token Google Identity Services dan memverifikasi tanda tangan/JWKS serta issuer, audience, dan claim wajib di backend. Credential OAuth tidak disimpan atau dicatat. Untuk akun baru, `nama_usaha`, `jenis_usaha`, dan consent versi aktif harus diberikan sebelum record akun/usaha dibuat; identitas/nama pemilik berasal dari credential Google terverifikasi.
+- Token bearer acak hanya dikembalikan satu kali pada respons login; basis data hanya menyimpan hash SHA-256. Logout mencabut sesi perangkat saat ini atau semua sesi pengguna.
+- OTP email tetap opsional/menyusul setelah uji pertama MVP dan tidak tersedia pada endpoint saat ini.
 - Jangan menulis audio, transcript, API key, bearer token, atau hash token ke log aplikasi.
+
+### Endpoint autentikasi dan consent
+
+#### `POST /api/v1/auth/google`
+
+Endpoint publik dengan rate limit. Request JSON:
+
+```json
+{
+  "credential": "[Google ID token]",
+  "nama_usaha": "Warung Uji",
+  "jenis_usaha": "Kuliner",
+  "consent_accepted": true,
+  "consent_version": "mvp-v1.0"
+}
+```
+
+Untuk akun baru, `nama_usaha`, `jenis_usaha`, `consent_accepted: true`, dan versi consent aktif wajib diberikan; record akun/usaha tidak dibuat sebelum persetujuan tersebut tervalidasi. Jika versinya sudah berubah, server mengembalikan `409 consent_version_mismatch`. Pengguna lama dapat masuk tanpa consent baru, lalu melihat atau memberi persetujuan melalui endpoint consent. Respons berhasil mengembalikan `access_token` sekali, `token_type`, expiry, profil pemilik minimal, dan status/teks consent aktif. Jangan simpan token mentah di klien persisten atau log; perlakukan seperti bearer credential.
+
+| HTTP | Kondisi |
+|---|---|
+| `401` | Credential Google tidak valid |
+| `403` | Akun tidak aktif |
+| `409` | Email/Google ID bertentangan dengan tautan akun yang sudah ada |
+| `409` | Versi consent yang dikirim tidak sama dengan versi aktif |
+| `422` | Payload tidak valid, consent akun baru belum diberikan, atau data usaha belum lengkap |
+| `503` | Verifikasi Google/JWKS tidak tersedia atau client ID belum dikonfigurasi |
+
+#### Consent
+
+- `GET /api/v1/consent/text`: endpoint publik untuk memperoleh versi dan teks resmi sebelum login/pendaftaran.
+- `GET /api/v1/consent`: mengembalikan versi, teks resmi server-side, dan apakah consent aktif.
+- `POST /api/v1/consent`: menerima `{"accepted": true, "version": "mvp-v1.0"}` dan mencatat versi aktif beserta waktu; versi usang ditolak HTTP `409 consent_version_mismatch`.
+- `POST /api/v1/consent/withdraw`: mencatat penarikan consent. Permintaan berikutnya ke endpoint transaksi/intake ditolak dengan HTTP `403`, `code: "consent_required"`; endpoint consent/logout tetap tersedia.
+
+Ketiga route memerlukan sesi bearer, tetapi tidak memerlukan consent aktif. Pengguna yang belum menyetujui melihat teks resmi melalui `GET /api/v1/consent` atau respons `403`.
+
+#### Logout dan sesi
+
+- `POST /api/v1/auth/logout`: mencabut sesi dari bearer token yang sedang digunakan.
+- `POST /api/v1/auth/logout-all`: mencabut semua sesi aktif milik pengguna.
+- Keduanya memerlukan sesi bearer dan mengembalikan `200 OK`. Request terautentikasi yang sukses memperbarui `kedaluwarsa_pada` ke 30 hari sejak aktivitas terakhir; token yang dicabut/expired ditolak HTTP `401`.
 
 ## 3. Intake teks atau audio
 
@@ -57,10 +103,11 @@ Untuk input audio, kirim `multipart/form-data` berisi `id_klien` dan `audio`. Ja
 |---|---|
 | Durasi | Maksimum 180 detik; server mengukur menggunakan `ffprobe`, bukan nilai dari klien |
 | Ukuran | Maksimum 25.000.000 byte desimal |
-| MIME | `audio/webm` atau `audio/mp4` |
+| MIME resmi SRS v4.0 | `audio/webm`, `audio/mp4`, `audio/aac`, atau `audio/ogg` |
+| MIME yang diterima implementasi saat ini | `audio/webm` atau `audio/mp4` |
 | Pemeriksa durasi tidak tersedia | Request ditolak dengan HTTP `422` |
 
-Nilai batas di atas merupakan keputusan Backend untuk kontrak MVP pada 16 Desember 2026. Perubahan terhadap SRS lama dan pengujian dukungan codec/perangkat tetap perlu dicatat oleh Product/Frontend.
+Nilai resmi SRS v4.0 adalah 180 detik, 25.000.000 byte desimal, dan empat MIME di atas. Implementasi saat ini belum menerima `audio/aac` dan `audio/ogg`; jangan menyatakan empat MIME sudah didukung sampai validasi backend, codec, batas server upload, dan matriks browser/perangkat diuji bersama Frontend. MVP_SoraFin masih draft untuk sign-off sehingga status lintas dokumen tetap perlu dikonfirmasi.
 
 #### Idempotensi
 
@@ -164,9 +211,9 @@ Draft boleh memiliki field kosong/ragu. Hanya konfirmasi `simpan` yang mengubah 
 
 ## 6. Keputusan dan pekerjaan yang masih terbuka
 
-1. Product/System Analyst menyelaraskan SRS final dengan batas audio 180 detik, byte desimal, dan MIME yang dikonfirmasi Backend.
+1. Konfirmasi lintas tim bahwa MVP draft tetap memakai batas audio SRS v4.0 (180 detik, 25.000.000 byte desimal, empat MIME), lalu uji dukungan MIME/codec pada browser target dan selaraskan validasi Backend.
 2. Frontend dan Product menyetujui apakah UI membutuhkan transcript dan `ekstraksi_schema` utuh dalam respons. Tentukan retensi, ekspor, dan penghapusan transcript sebelum kebijakan privasi final.
-3. Tetapkan model login, penerbitan/pencabutan sesi, masa berlaku, serta versi dan teks consent sebelum BE-02. Scope wajib sebelum rilis telah dikonfirmasi.
+3. Uji integrasi BE-02 bersama Frontend dengan Google client ID khusus environment, termasuk alur Google Identity Services, consent `mvp-v1.0`, sesi sliding 30 hari, dan logout. OTP email tetap opsional/menyusul.
 4. Putuskan provider/model LLM final; konfigurasi Groq saat ini sementara. Finalisasi provider STT, biaya, lokasi pemrosesan, dan retry juga memerlukan persetujuan.
 5. Tetapkan kebijakan bila ID idempotensi yang sama dipakai untuk payload berbeda.
 6. Putuskan format tanggal request kanonis; implementasi koreksi saat ini memakai validasi Laravel `date`, sementara respons memakai `YYYY-MM-DD`.
@@ -175,7 +222,17 @@ Draft boleh memiliki field kosong/ragu. Hanya konfirmasi `simpan` yang mengubah 
 9. Standardisasi envelope error di BE-09, termasuk `code` stabil untuk validasi, otorisasi, konflik, dan error internal.
 10. Sepakati engine database produksi, backup/enkripsi, aturan timezone/periode/pembulatan laporan, serta skema penghapusan akun.
 
-## 7. Pemetaan ke implementasi
+## 7. Pemetaan ke implementasi BE-02
+
+Implementasi backend BE-02 kini tersedia melalui:
+
+- [AuthController.php](../app/Http/Controllers/Api/AuthController.php), [GoogleLoginRequest.php](../app/Http/Requests/GoogleLoginRequest.php), dan [GoogleIdTokenVerifier.php](../app/Services/Auth/GoogleIdTokenVerifier.php)
+- [ConsentController.php](../app/Http/Controllers/Api/ConsentController.php), [ConsentManager.php](../app/Services/Auth/ConsentManager.php), dan [RequireActiveConsent.php](../app/Http/Middleware/RequireActiveConsent.php)
+- [AuthenticatePenggunaSession.php](../app/Http/Middleware/AuthenticatePenggunaSession.php) serta route BE-02 pada [routes/api.php](../routes/api.php)
+
+Schema/migration dan model tidak diubah. Google client ID perlu dikonfigurasi pada environment deployment (`GOOGLE_CLIENT_ID`); live sign-in dan credential exchange frontend belum diverifikasi. OTP tidak termasuk implementasi awal.
+
+## 8. Pemetaan ke implementasi
 
 Kontrak ini mencerminkan route dan kode yang tersedia, bukan pernyataan bahwa API telah disetujui lintas tim:
 
