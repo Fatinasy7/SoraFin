@@ -126,6 +126,192 @@ class TransactionIntakeTest extends TestCase
 
         $this->assertDatabaseCount('pesan', 1);
         $this->assertDatabaseCount('transaksi', 1);
+        Http::assertSentCount(1);
+    }
+
+    public function test_text_at_the_character_limit_is_accepted(): void
+    {
+        $this->authenticatePengguna();
+        $this->fakeSuccessfulLlm();
+
+        $this->withToken($this->token)
+            ->postJson('/api/v1/input', [
+                'id_klien' => 'client-text-limit-001',
+                'text' => str_repeat('a', 10_000),
+            ])
+            ->assertCreated();
+
+        $this->assertDatabaseCount('pesan', 1);
+        $this->assertDatabaseCount('transaksi', 1);
+    }
+
+    public function test_text_over_the_character_limit_is_rejected_before_persistence(): void
+    {
+        $this->authenticatePengguna();
+        Http::preventStrayRequests();
+
+        $this->withToken($this->token)
+            ->postJson('/api/v1/input', [
+                'id_klien' => 'client-text-over-limit-001',
+                'text' => str_repeat('a', 10_001),
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('text');
+
+        $this->assertDatabaseCount('pesan', 0);
+        $this->assertDatabaseCount('transaksi', 0);
+    }
+
+    public function test_audio_just_below_the_decimal_size_limit_is_accepted(): void
+    {
+        $this->assertAudioSizeIsAccepted(24_999_999, 'client-audio-size-below-001');
+    }
+
+    public function test_audio_at_the_decimal_size_limit_is_accepted(): void
+    {
+        $this->assertAudioSizeIsAccepted(25_000_000, 'client-audio-size-limit-001');
+    }
+
+    public function test_audio_just_below_the_duration_limit_is_accepted(): void
+    {
+        $this->assertAudioDurationIsAccepted(179.99, 'client-duration-below-001');
+    }
+
+    public function test_audio_at_the_duration_limit_is_accepted(): void
+    {
+        $this->assertAudioDurationIsAccepted(180.0, 'client-duration-limit-001');
+    }
+
+    public function test_audio_mimes_not_in_the_current_allowlist_are_rejected(): void
+    {
+        $this->authenticatePengguna();
+        Http::preventStrayRequests();
+        $this->mock(AudioDurationInspector::class)
+            ->shouldNotReceive('durationSeconds');
+
+        foreach (['audio/aac', 'audio/ogg'] as $index => $mimeType) {
+            [$path, $audio] = $this->makeAudioUpload($mimeType);
+
+            try {
+                $this->withToken($this->token)
+                    ->post('/api/v1/input', [
+                        'id_klien' => "client-unsupported-mime-{$index}",
+                        'audio' => $audio,
+                    ])
+                    ->assertUnprocessable()
+                    ->assertJsonValidationErrors('audio');
+
+            } finally {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+        }
+
+        $this->assertDatabaseCount('pesan', 0);
+        $this->assertDatabaseCount('transaksi', 0);
+    }
+
+    public function test_audio_is_rejected_when_ffprobe_cannot_start(): void
+    {
+        $this->authenticatePengguna();
+        Http::preventStrayRequests();
+        config([
+            'sorafin_stt.ffprobe_binary' => sys_get_temp_dir()
+                .DIRECTORY_SEPARATOR
+                .'sorafin-ffprobe-missing-'.bin2hex(random_bytes(8)).'.exe',
+        ]);
+        [$path, $audio] = $this->makeAudioUpload();
+
+        try {
+            $this->withToken($this->token)
+                ->post('/api/v1/input', [
+                    'id_klien' => 'client-ffprobe-start-failure-001',
+                    'audio' => $audio,
+                ])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('audio');
+
+            $this->assertDatabaseCount('pesan', 0);
+            $this->assertDatabaseCount('transaksi', 0);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    public function test_input_requires_authentication_before_processing(): void
+    {
+        Http::preventStrayRequests();
+
+        $this->postJson('/api/v1/input', [
+            'id_klien' => 'client-no-session-001',
+            'text' => 'Catatan sintetis',
+        ])->assertUnauthorized();
+
+        $this->assertDatabaseCount('pesan', 0);
+        $this->assertDatabaseCount('transaksi', 0);
+    }
+
+    public function test_input_requires_active_consent_before_processing(): void
+    {
+        $this->authenticatePengguna(false);
+        Http::preventStrayRequests();
+
+        $this->withToken($this->token)
+            ->postJson('/api/v1/input', [
+                'id_klien' => 'client-no-consent-001',
+                'text' => 'Catatan sintetis',
+            ])
+            ->assertForbidden()
+            ->assertJsonPath('code', 'consent_required');
+
+        $this->assertDatabaseCount('pesan', 0);
+        $this->assertDatabaseCount('transaksi', 0);
+    }
+
+    public function test_audio_is_cleaned_up_when_extraction_fails_after_transcription(): void
+    {
+        $this->authenticatePengguna();
+        $this->mock(AudioDurationInspector::class)
+            ->shouldReceive('durationSeconds')
+            ->once()
+            ->andReturn(12.5);
+
+        config([
+            'sorafin_stt.default_provider' => 'groq',
+            'sorafin_stt.fallback_enabled' => false,
+            'sorafin_stt.groq.api_key' => 'test-only-placeholder',
+            'sorafin_llm.base_url' => 'https://api.openai.com/v1',
+            'sorafin_llm.api_key' => 'test-only-placeholder',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.groq.com/openai/v1/audio/transcriptions' => Http::response([
+                'text' => 'Transkrip sintetis.',
+            ]),
+            'https://api.openai.com/v1/chat/completions' => Http::response([], 503),
+        ]);
+        [$path, $audio] = $this->makeAudioUpload();
+
+        try {
+            $this->withToken($this->token)
+                ->post('/api/v1/input', [
+                    'id_klien' => 'client-cleanup-extraction-failure-001',
+                    'audio' => $audio,
+                ])
+                ->assertStatus(503)
+                ->assertJsonPath('code', 'extraction_unavailable');
+
+            $this->assertFileDoesNotExist($path);
+            $this->assertDatabaseCount('pesan', 0);
+            $this->assertDatabaseCount('transaksi', 0);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
     }
 
     public function test_audio_larger_than_decimal_25_mb_is_rejected(): void
@@ -246,11 +432,11 @@ class TransactionIntakeTest extends TestCase
     /**
      * @return array{string, UploadedFile}
      */
-    private function makeAudioUpload(string $mimeType = 'audio/webm'): array
+    private function makeAudioUpload(string $mimeType = 'audio/webm', ?int $reportedSize = null): array
     {
         $path = tempnam(sys_get_temp_dir(), 'sorafin-audio-test-');
         file_put_contents($path, 'synthetic audio content');
-        $audio = new class($path, 'voice.webm', 'audio/webm', UPLOAD_ERR_OK, true, $mimeType) extends UploadedFile
+        $audio = new class($path, 'voice.webm', 'audio/webm', UPLOAD_ERR_OK, true, $mimeType, $reportedSize) extends UploadedFile
         {
             public function __construct(
                 string $path,
@@ -259,6 +445,7 @@ class TransactionIntakeTest extends TestCase
                 int $error,
                 bool $test,
                 private readonly string $serverMimeType,
+                private readonly ?int $reportedSize,
             ) {
                 parent::__construct($path, $originalName, $mimeType, $error, $test);
             }
@@ -267,9 +454,120 @@ class TransactionIntakeTest extends TestCase
             {
                 return $this->serverMimeType;
             }
+
+            public function getSize(): int|false
+            {
+                return $this->reportedSize ?? parent::getSize();
+            }
         };
 
         return [$path, $audio];
+    }
+
+    private function assertAudioSizeIsAccepted(int $size, string $clientId): void
+    {
+        $this->authenticatePengguna();
+        $this->mock(AudioDurationInspector::class)
+            ->shouldReceive('durationSeconds')
+            ->once()
+            ->andReturn(12.5);
+        $this->fakeSuccessfulAudioPipeline();
+        [$path, $audio] = $this->makeAudioUpload('audio/webm', $size);
+
+        try {
+            $this->withToken($this->token)
+                ->post('/api/v1/input', [
+                    'id_klien' => $clientId,
+                    'audio' => $audio,
+                ])
+                ->assertCreated();
+
+            $this->assertFileDoesNotExist($path);
+            $this->assertDatabaseCount('pesan', 1);
+            $this->assertDatabaseCount('transaksi', 1);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    private function assertAudioDurationIsAccepted(float $duration, string $clientId): void
+    {
+        $this->authenticatePengguna();
+        $this->mock(AudioDurationInspector::class)
+            ->shouldReceive('durationSeconds')
+            ->once()
+            ->andReturn($duration);
+        $this->fakeSuccessfulAudioPipeline();
+        [$path, $audio] = $this->makeAudioUpload();
+
+        try {
+            $this->withToken($this->token)
+                ->post('/api/v1/input', [
+                    'id_klien' => $clientId,
+                    'audio' => $audio,
+                ])
+                ->assertCreated();
+
+            $this->assertFileDoesNotExist($path);
+            $this->assertDatabaseCount('pesan', 1);
+            $this->assertDatabaseCount('transaksi', 1);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
+    private function fakeSuccessfulLlm(): void
+    {
+        config([
+            'sorafin_llm.base_url' => 'https://api.openai.com/v1',
+            'sorafin_llm.api_key' => 'test-only-placeholder',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => $this->llmResponse([
+                'tanggal' => '2026-12-15',
+                'item' => 'catatan sintetis',
+                'jumlah' => 1,
+                'satuan' => 'unit',
+                'harga_total' => 1000,
+                'jenis' => 'pemasukan',
+                'klasifikasi' => 'usaha',
+                'field_kosong' => [],
+                'field_ragu' => [],
+            ]),
+        ]);
+    }
+
+    private function fakeSuccessfulAudioPipeline(): void
+    {
+        config([
+            'sorafin_stt.default_provider' => 'groq',
+            'sorafin_stt.fallback_enabled' => false,
+            'sorafin_stt.groq.api_key' => 'test-only-placeholder',
+            'sorafin_llm.base_url' => 'https://api.openai.com/v1',
+            'sorafin_llm.api_key' => 'test-only-placeholder',
+        ]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.groq.com/openai/v1/audio/transcriptions' => Http::response([
+                'text' => 'Transkrip sintetis.',
+            ]),
+            'https://api.openai.com/v1/chat/completions' => $this->llmResponse([
+                'tanggal' => '2026-12-15',
+                'item' => 'catatan sintetis',
+                'jumlah' => 1,
+                'satuan' => 'unit',
+                'harga_total' => 1000,
+                'jenis' => 'pemasukan',
+                'klasifikasi' => 'usaha',
+                'field_kosong' => [],
+                'field_ragu' => [],
+            ]),
+        ]);
     }
 
     /**
@@ -284,7 +582,7 @@ class TransactionIntakeTest extends TestCase
         ]);
     }
 
-    private function authenticatePengguna(): void
+    private function authenticatePengguna(bool $withConsent = true): void
     {
         $usaha = Usaha::query()->create([
             'nama_usaha' => 'Warung Uji',
@@ -297,12 +595,16 @@ class TransactionIntakeTest extends TestCase
             'email_hash' => hash('sha256', 'owner@example.test'),
             'nama' => 'Pemilik Uji',
         ]);
-        Persetujuan::query()->create([
-            'id_pengguna' => $this->pengguna->id_pengguna,
-            'versi_pemberitahuan' => 'mvp-v1.0',
-            'waktu_persetujuan' => now(),
-            'status' => 'setuju',
-        ]);
+
+        if ($withConsent) {
+            Persetujuan::query()->create([
+                'id_pengguna' => $this->pengguna->id_pengguna,
+                'versi_pemberitahuan' => 'mvp-v1.0',
+                'waktu_persetujuan' => now(),
+                'status' => 'setuju',
+            ]);
+        }
+
         $this->token = bin2hex(random_bytes(32));
 
         Sesi::query()->create([
