@@ -104,10 +104,14 @@ Untuk input audio, kirim `multipart/form-data` berisi `id_klien` dan `audio`. Ja
 | Durasi | Maksimum 180 detik; server mengukur menggunakan `ffprobe`, bukan nilai dari klien |
 | Ukuran | Maksimum 25.000.000 byte desimal |
 | MIME resmi SRS v4.0 | `audio/webm`, `audio/mp4`, `audio/aac`, atau `audio/ogg` |
-| MIME yang diterima implementasi saat ini | `audio/webm` atau `audio/mp4` |
+| MIME yang diterima implementasi saat ini | `audio/webm` atau `audio/mp4`; validasi belum memeriksa codec aktual |
 | Pemeriksa durasi tidak tersedia | Request ditolak dengan HTTP `422` |
 
-Nilai resmi SRS v4.0 adalah 180 detik, 25.000.000 byte desimal, dan empat MIME di atas. Implementasi saat ini belum menerima `audio/aac` dan `audio/ogg`; jangan menyatakan empat MIME sudah didukung sampai validasi backend, codec, batas server upload, dan matriks browser/perangkat diuji bersama Frontend. MVP_SoraFin masih draft untuk sign-off sehingga status lintas dokumen tetap perlu dikonfirmasi.
+Nilai resmi SRS v4.0 adalah 180 detik, 25.000.000 byte desimal, dan empat MIME di atas. Implementasi saat ini hanya mengizinkan `audio/webm` dan `audio/mp4`; `audio/aac` dan `audio/ogg` belum didukung. Validasi memeriksa MIME yang terdeteksi dan durasi dari `ffprobe`, tetapi tidak memverifikasi codec Opus/AAC secara terpisah. Jangan menyatakan dukungan codec/browser sebelum ada keputusan, validasi yang sesuai, dan uji bersama Frontend. MVP_SoraFin masih draft untuk sign-off sehingga status lintas dokumen tetap perlu dikonfirmasi.
+
+Audio dikirim melalui multipart sebagai upload sementara untuk diproses; implementasi saat ini tidak menyimpan audio asli secara persisten dan membersihkan file sementara pada jalur pemrosesan. Transcript hasil input tetap disimpan di tabel `pesan` dan dikembalikan pada respons. Tidak ada private disk terkelola dalam alur ini; perlindungan direktori sementara bergantung pada konfigurasi runtime/deployment dan perlu diverifikasi di sana.
+
+Secara pembagian backlog, BE-03 mencakup penerimaan dan validasi input. Endpoint/controller yang sama saat ini juga menjalankan STT, ekstraksi LLM, dan pembuatan draft (pekerjaan BE-04); batas tersebut adalah batas cakupan backlog, bukan pemisahan service yang sudah diterapkan.
 
 #### Idempotensi
 
