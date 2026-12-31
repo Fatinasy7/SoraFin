@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ConsentController;
 use App\Http\Controllers\Api\TransactionConfirmationController;
 use App\Http\Controllers\Api\TransactionIntakeController;
+use App\Http\Controllers\Api\TransactionLedgerController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -28,6 +29,11 @@ Route::prefix('v1')->group(function (): void {
 
         Route::middleware('pengguna.consent')->group(function (): void {
             Route::post('/input', TransactionIntakeController::class)->name('api.v1.input.store');
+
+            Route::get('/transaksi', [TransactionLedgerController::class, 'index'])
+                ->name('api.v1.transaksi.index');
+            Route::get('/dashboard/ringkasan', [TransactionLedgerController::class, 'summary'])
+                ->name('api.v1.dashboard.ringkasan');
 
             Route::patch('/transaksi/{transaksi}', [TransactionConfirmationController::class, 'update'])
                 ->name('api.v1.transaksi.update');
