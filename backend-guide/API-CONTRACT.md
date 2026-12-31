@@ -249,3 +249,98 @@ Kontrak ini mencerminkan route dan kode yang tersedia, bukan pernyataan bahwa AP
 - [AuthenticatePenggunaSession.php](../app/Http/Middleware/AuthenticatePenggunaSession.php)
 
 Perubahan implementasi untuk mengubah perilaku dalam kontrak harus ditinjau terpisah; migration, model, route/controller/request, dan service STT/LLM tidak diubah oleh dokumen ini.
+
+## 9. Ledger dan ringkasan dashboard (BE-06)
+
+Bagian ini adalah draf kontrak awal BE-06 untuk review Backend, Product, dan Frontend. Endpoint belum diimplementasikan.
+
+### Aturan umum BE-06
+
+- Kedua endpoint memerlukan middleware `pengguna.session` dan `pengguna.consent`; consent aktif `mvp-v1.0` wajib.
+- Tenant scope selalu berasal dari pengguna terautentikasi dan `id_usaha` miliknya. Klien tidak dapat memilih usaha melalui query parameter.
+- Data ledger dan ringkasan hanya menghitung transaksi berstatus `Tersimpan`; draft, transaksi `Dibatalkan`, dan `Kedaluwarsa` tidak disertakan.
+- Nilai `tanggal` adalah tanggal kalender usaha. Filter periode bersifat inklusif dan memakai timezone pada `usaha.zona_waktu`; kolom transaksi bertipe `date`, jadi tanggal tidak dikonversi ke UTC.
+- `harga_total`, pemasukan, pengeluaran, dan selisih dinyatakan sebagai integer rupiah.
+- Error mengikuti bentuk API yang saat ini berlaku: `401` untuk sesi tidak sah, `403` dengan `code: "consent_required"` untuk consent tidak aktif, dan response validasi Laravel `422` untuk query tidak valid.
+
+### `GET /api/v1/transaksi`
+
+Mengembalikan daftar ledger terkonfirmasi milik usaha dari sesi aktif.
+
+Query parameter:
+
+| Parameter | Aturan |
+|---|---|
+| `dari` | Opsional, tanggal `YYYY-MM-DD`; batas awal inklusif |
+| `sampai` | Opsional, tanggal `YYYY-MM-DD`; batas akhir inklusif |
+| `jenis` | Opsional: `pemasukan` atau `pengeluaran` |
+| `klasifikasi` | Opsional: `usaha` atau `pribadi` |
+| `page` | Integer minimal 1; default `1` |
+| `per_page` | Integer 1–100; default `20` |
+| `sort` | `terbaru` atau `terlama`; default `terbaru` |
+
+`dari` dan `sampai` dapat dipakai sendiri-sendiri. Jika keduanya dikirim, `dari` tidak boleh melewati `sampai`. Pengurutan `terbaru` menggunakan `tanggal DESC, id_transaksi DESC`; `terlama` menggunakan kedua field secara ascending agar hasil deterministik.
+
+Respons `200 OK` berisi `data` dan `meta` pagination/filter. Setiap item hanya mengekspos field ledger yang diperlukan: `id_transaksi`, `tanggal`, `item`, `jumlah`, `satuan`, `harga_total`, `jenis`, `klasifikasi`, `status`, dan `versi`. Field internal seperti `id_pesan`, `id_pencatat`, dan log audit tidak dikembalikan.
+
+Contoh respons:
+
+```json
+{
+  "data": [
+    {
+      "id_transaksi": 456,
+      "tanggal": "2026-12-16",
+      "item": "Kopi",
+      "jumlah": 1,
+      "satuan": "gelas",
+      "harga_total": 5000,
+      "jenis": "pemasukan",
+      "klasifikasi": "usaha",
+      "status": "Tersimpan",
+      "versi": 3
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "per_page": 20,
+    "last_page": 1,
+    "total": 1,
+    "sort": "terbaru"
+  }
+}
+```
+
+### `GET /api/v1/dashboard/ringkasan`
+
+Mengembalikan agregasi pemasukan, pengeluaran, dan selisih untuk transaksi `Tersimpan` di dalam periode yang diminta. `dari` dan `sampai` wajib, berupa tanggal `YYYY-MM-DD` yang inklusif pada kalender usaha; `dari` harus tidak melewati `sampai`. Ringkasan dipisahkan per `klasifikasi` (`usaha` dan `pribadi`), bukan difilter ke satu klasifikasi.
+
+Respons `200 OK` mengembalikan periode efektif dan timezone usaha serta nilai nol jika periode tidak memiliki transaksi:
+
+```json
+{
+  "periode": {
+    "dari": "2026-12-01",
+    "sampai": "2026-12-31",
+    "zona_waktu": "Asia/Jakarta"
+  },
+  "ringkasan": {
+    "usaha": {
+      "pemasukan": 5000,
+      "pengeluaran": 0,
+      "selisih": 5000,
+      "jumlah_transaksi": 1
+    },
+    "pribadi": {
+      "pemasukan": 0,
+      "pengeluaran": 0,
+      "selisih": 0,
+      "jumlah_transaksi": 0
+    }
+  }
+}
+```
+
+Untuk setiap klasifikasi, `pemasukan` adalah jumlah `harga_total` berjenis `pemasukan`, `pengeluaran` adalah jumlah `harga_total` berjenis `pengeluaran`, dan `selisih` adalah pemasukan dikurangi pengeluaran. Draft dan status non-ledger tidak dihitung.
+
+Aturan laporan BE-07 yang hanya memakai klasifikasi `usaha` pada bagian kontrak data transaksi tetap berlaku untuk laporan; draf BE-06 ini memisahkan nilai usaha dan pribadi khusus pada ringkasan dashboard. Perubahan terhadap batas tersebut memerlukan persetujuan Product.

@@ -17,7 +17,7 @@ Halaman demo sudah memiliki interaksi sisi browser. Data transaksi berasal dari 
 | Route | Route `GET /`, tujuh route BE-02, dan empat route intake/konfirmasi tersedia. |
 | Model dan skema dasar | Sembilan migration/model domain tersedia: `usaha`, `pengguna`, `persetujuan`, `sesi`, `pesan`, `transaksi`, `audit_log`, `preferensi_klasifikasi`, dan `laporan`. Scaffold `User` Laravel tetap terpisah/tidak dipakai oleh domain SoraFin. |
 | Demo UI | Halaman menampilkan dashboard, transaksi, input teks/suara, dan laporan demo. JavaScript mengelola transaksi dalam memori browser; aksi simpan, hapus, profil, dan pengaturan menyatakan hasilnya hanya untuk sesi demo. |
-| Pengujian | Suite mencakup halaman demo, intake, idempotensi, fallback STT, penghapusan audio, ekstraksi LLM, aksi konfirmasi, dan alur BE-02. Verifikasi terbaru: 34 tes lulus, 186 assertion. |
+| Pengujian | Suite mencakup halaman demo, intake, idempotensi, fallback STT, penghapusan audio, ekstraksi LLM, aksi konfirmasi, dan alur BE-02. Verifikasi terarah BE-05 terbaru: `TransactionConfirmationTest.php` 40 tes lulus, 224 assertion; angka full-suite sebelumnya 34/186 belum diverifikasi ulang setelah perubahan BE-05. |
 
 Komponen Laravel bawaan tersebut dapat menjadi fondasi teknis, tetapi tidak berarti autentikasi produk, kepemilikan data, ataupun fitur pembukuan sudah selesai.
 
@@ -30,8 +30,8 @@ Komponen Laravel bawaan tersebut dapat menjadi fondasi teknis, tetapi tidak bera
 | BE-02 — Autentikasi, sesi, dan consent | **Backend inti selesai; integrasi belum** | Credential ID token Google diverifikasi melalui JWKS, issuer, audience, dan claim wajib; akun baru membuat satu usaha/pemilik. Token acak dikembalikan pada login, hanya SHA-256 disimpan. Middleware menggeser expiry 30 hari pada aktivitas terautentikasi. Consent `mvp-v1.0` dapat dibaca/diterima/ditarik; input dan transaksi diblokir tanpa consent aktif. Logout satu/semua sesi tersedia. OTP email opsional/menyusul. Google client ID live, UI/credential exchange Frontend, dan uji deploy masih pending. |
 | BE-03 — Penerimaan teks/audio | **Sebagian; penerimaan dan validasi tersedia** | `POST /api/v1/input` menerima teks atau audio, membatasi ukuran dan MIME, serta memeriksa durasi dengan ffprobe. MIME yang diterima saat ini hanya `audio/webm` dan `audio/mp4`; pemeriksaan membaca MIME dan durasi, bukan codec aktual. Upload audio diproses sebagai file sementara dan dibersihkan, bukan disimpan sebagai audio persisten. Transcript tetap disimpan di `pesan`. |
 | BE-04 — STT dan ekstraksi draft | **Sebagian; pipeline dasar tersedia** | Jalur intake saat ini juga memanggil STT Groq dengan fallback OpenAI, lalu `TransactionExtractor` untuk membuat draft. Karena orchestration-nya berada di controller intake yang sama, implementasi BE-03 dan BE-04 masih bertumpang-tindih; batas backlog tidak berarti layanan terpisah sudah ada. Keputusan provider/biaya dan pengujian akurasi produk masih perlu ditutup. |
-| BE-05 — Konfirmasi dan ledger | **Sebagian** | Draft dapat diubah, disimpan, atau dibatalkan dengan audit log; koreksi klasifikasi memperbarui preferensi. |
-| BE-06 — API ledger/dashboard | **Belum dimulai** | Tidak ada endpoint atau agregasi dashboard berbasis data pengguna. |
+| BE-05 — Konfirmasi dan ledger | **Sebagian** | Draft dapat diubah, disimpan, atau dibatalkan dengan audit log; koreksi klasifikasi memperbarui preferensi. Verifikasi terarah `TransactionConfirmationTest.php`: 40 tes lulus, 224 assertion. |
+| BE-06 — API ledger/dashboard | **Kontrak draft; implementasi belum dimulai** | Draf endpoint ledger dan ringkasan dashboard dicatat pada [API-CONTRACT.md](./API-CONTRACT.md); route dan agregasi berbasis data pengguna belum dibuat. |
 | BE-07 — Laporan | **Belum dimulai** | Tidak ada generator laporan server; fitur demo hanya ekspor CSV dan membuka dialog cetak browser. |
 | BE-08 — Ekspor, penghapusan, privasi, retensi | **Belum dimulai** | Tidak ditemukan implementasi pengelolaan data akun atau kebijakan retensi aplikasi. |
 | BE-09 — Error, keamanan, observabilitas | **Belum dimulai** | Standar error dan observabilitas khusus API produk belum tersedia. |
@@ -100,7 +100,7 @@ Schema/model yang sudah ada mendukung alur ini; tidak ada migration/model yang d
 ## Verifikasi
 
 - `php artisan route:list --except-vendor --no-ansi`: 12 route aplikasi, termasuk route autentikasi, consent, dan transaksi.
-- `php artisan test`: lulus, 34 tes dan 186 assertion.
+- Verifikasi BE-05 terarah setelah perubahan test: `TransactionConfirmationTest.php` — 40 tes lulus, 224 assertion; Pint dan `git diff --check` lulus. Full suite belum dijalankan ulang; hasil full-suite yang sebelumnya tercatat adalah 34 tes dan 186 assertion.
 - `vendor/bin/pint --test` pada file PHP terkait: lulus.
 - `composer audit --locked`: tidak menemukan advisory setelah pembaruan terarah 41 package di `composer.lock`, tanpa install atau penghapusan package. Versi penting yang diperbarui mencakup Laravel 13.48.0, Symfony 7.4.27, Guzzle 8.8.0, CommonMark 2.10.13, Carbon 3.15.2, phpdotenv 5.8.1, `laravel/mcp` 1.4.0, dan Pint 1.33.0. `firebase/php-jwt` v7.0.0 tetap dipertahankan.
 - `composer validate`: valid dengan peringatan. `composer validate --strict` keluar dengan status non-zero karena constraint persis `"firebase/php-jwt": "7.0"` tidak disarankan untuk package yang mengikuti semantic versioning; constraint tidak diubah.
