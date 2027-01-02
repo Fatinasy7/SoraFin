@@ -99,6 +99,7 @@ const apiClient = {
                     : null;
                 const details = {
                     missingFields: Array.isArray(payload?.missing_fields) ? payload.missing_fields : [],
+                    message: typeof payload?.message === 'string' ? payload.message : null,
                 };
 
                 throw new ApiError(response.status, code, validationFields, consent, details);
@@ -417,7 +418,6 @@ const renderDemoTransactions = () => {
     document.querySelector('#empty-transactions-copy').textContent = 'Coba ubah kata kunci atau filter data demo.';
     document.querySelector('.ledger-table').hidden = filteredTransactions.length === 0;
     document.querySelector('#transaction-count').textContent = `Menampilkan ${filteredTransactions.length} dari ${transactions.length} transaksi demo`;
-    document.querySelector('#saved-count').textContent = String(142 + transactions.length - 5);
     document.querySelector('#ledger-status').textContent = 'Sumber: array demo di memori halaman; bukan data tersimpan di server.';
     document.querySelector('#server-recent-transactions').replaceChildren();
     document.querySelector('#empty-server-recent').hidden = true;
@@ -517,6 +517,7 @@ const renderServerTransactions = () => {
 
 const renderTransactions = () => {
     renderActiveBusinessProfile();
+    renderTransactionOverview();
     updateTransactionNavCount();
 
     document.querySelectorAll('[data-ledger-source]').forEach((button) => {
@@ -559,7 +560,60 @@ const setCurrentMonthPeriod = () => {
     document.querySelector('#summary-to').value = localDateString(monthEnd);
 };
 
+const renderTransactionOverview = () => {
+    const balance = document.querySelector('#transaction-balance');
+    const balanceDetail = document.querySelector('#transaction-balance-detail');
+    const income = document.querySelector('#transaction-income');
+    const incomeDetail = document.querySelector('#transaction-income-detail');
+    const expense = document.querySelector('#transaction-expense');
+    const expenseDetail = document.querySelector('#transaction-expense-detail');
+    const status = document.querySelector('#transaction-overview-status');
+    const clearValues = (detail) => {
+        balance.textContent = '—';
+        income.textContent = '—';
+        expense.textContent = '—';
+        balanceDetail.textContent = detail;
+        incomeDetail.textContent = detail;
+        expenseDetail.textContent = detail;
+    };
+
+    if (ledgerSource !== 'server') {
+        clearValues('Ringkasan demo; bukan data server.');
+        balanceDetail.textContent = 'Saldo tidak tersedia pada ringkasan demo.';
+        status.textContent = 'Ringkasan demo; angka bukan data tersimpan di server.';
+        return;
+    }
+
+    if (serverSummaryError) {
+        clearValues('Ringkasan server tidak tersedia.');
+        status.textContent = serverSummaryError;
+        return;
+    }
+
+    if (serverSummaryLoading) {
+        clearValues('Memuat ringkasan server…');
+        status.textContent = 'Memuat ringkasan server…';
+        return;
+    }
+
+    if (!serverSummary) {
+        clearValues('Ringkasan server belum dimuat.');
+        status.textContent = 'Ringkasan server belum dimuat.';
+        return;
+    }
+
+    const business = serverSummary.ringkasan.usaha;
+
+    balanceDetail.textContent = 'Saldo tidak disediakan oleh ringkasan server.';
+    income.textContent = formatServerAmount(business.pemasukan);
+    incomeDetail.textContent = 'Sesuai ringkasan server.';
+    expense.textContent = formatServerAmount(business.pengeluaran);
+    expenseDetail.textContent = 'Sesuai ringkasan server.';
+    status.textContent = `Ringkasan server · ${serverSummary.periode.dari}–${serverSummary.periode.sampai} · ${business.jumlah_transaksi} transaksi usaha.`;
+};
+
 const renderServerSummary = () => {
+    renderTransactionOverview();
     const status = document.querySelector('#summary-status');
     const summaryValues = [
         '#summary-business-income',
@@ -852,6 +906,14 @@ const intakeErrorMessage = (error) => {
 
     if (error.code === 'consent_required') {
         return 'Persetujuan aktif diperlukan. Tinjau persetujuan lalu ulangi operasi yang sama.';
+    }
+
+    if (error.status === 409 && error.code === 'id_klien_conflict') {
+        const serverMessage = error.details?.message;
+
+        return typeof serverMessage === 'string' && serverMessage.trim() !== ''
+            ? serverMessage
+            : 'ID klien ini sudah digunakan untuk payload yang berbeda.';
     }
 
     if (error.status === 401) {

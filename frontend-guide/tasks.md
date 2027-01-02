@@ -7,7 +7,7 @@ Dokumen tunggal ini merangkum kondisi Frontend, urutan backlog, keputusan yang m
 - Repo menggunakan Laravel 13, Blade, Vite, dan Tailwind CSS 4. [welcome.blade.php](../resources/views/welcome.blade.php) dan [app.js](../resources/js/app.js) mengandung demo UI serta integrasi Frontend bertahap untuk autentikasi/consent, intake/konfirmasi, ledger, dan ringkasan BE-06.
 - Integrasi Frontend Tahap 1–5 telah diimplementasikan: klien API dengan bearer token hanya di memori, penanganan `401`/`consent_required`, `id_klien` dan retry; Google Identity Services, onboarding akun baru, serta consent `mvp-v1.0`; intake teks/audio dan kartu koreksi draft; ledger dan ringkasan server dengan pemisahan eksplisit dari data demo; serta penegasan bahwa CSV/cetak masih sisi klien dan laporan adalah pratinjau demo.
 - Array transaksi demo tetap tersimpan hanya dalam memori halaman dan tidak dicampur dengan hasil API. Pengenalan suara Web Speech browser mengisi input teks; unggahan audio dikirim terpisah sebagai berkas audio. Hanya respons API konfirmasi yang menandai transaksi sebagai tersimpan di server.
-- Build frontend berhasil (`npm run build`) dan `git diff --check` bersih. Pemeriksaan selector Blade/JavaScript juga tidak menemukan ID statis yang hilang atau duplikat. Uji Google OIDC live, integrasi API end-to-end, dan staging masih tertunda; hasil build bukan bukti koneksi API atau kesiapan rilis.
+- Build frontend berhasil (`npm run build`) dan `git diff --check` bersih. Smoke test lokal P0 telah memeriksa token browser, tanggal/sapaan Jakarta, navigasi empat panel, breakpoint, serta pemisahan ringkasan demo/server. Label sinkronisasi/Drive Pengaturan dan `Auto-sync` laporan telah dibersihkan. Login Google live, data server end-to-end, dan staging masih tertunda; hasil build bukan bukti integrasi API atau kesiapan rilis.
 - Vue dan PWA belum diimplementasikan. Jangan menambah framework atau melakukan migrasi dari Blade tanpa keputusan arsitektur yang disetujui.
 - [DOKUMENTASI-UI-UX.md](../DOKUMENTASI-UI-UX.md) adalah referensi layar/interaksi, tetapi contoh atau demo di dokumen bukan bukti bahwa UI telah terhubung ke API atau menyimpan data sungguhan.
 - Panduan ini tidak membuktikan fitur atau target produk telah selesai.
@@ -26,7 +26,7 @@ Status di atas menandai implementasi UI, bukan verifikasi runtime terhadap API. 
 
 - **PIC:** Fitozulhian Jabatami (NPM 20241320074). Daftar kerja terurut, selector aktif, status implementasi, dan acceptance checks ada di [TODO_FITO.md](../TODO_FITO.md).
 - Tahap 1–5 telah diimplementasikan pada `resources/js/app.js` dan `resources/views/welcome.blade.php`; smoke test browser dan integrasi live masih perlu dilakukan.
-- Ketergantungan Backend berikutnya: endpoint ambil/simpan profil usaha (`nama_usaha`, `jenis_usaha`), profil pada respons login dan endpoint `GET /me`, serta orkestrasi penghapusan akun BR-05 di atas [migration FK RESTRICT](../database/migrations/2027_01_02_063624_restrict_transaction_and_audit_foreign_keys.php). Migration mempertahankan FK `BIGINT UNSIGNED` dengan aksi hapus `RESTRICT`/`NO ACTION`.
+- Ketergantungan Backend berikutnya: sinkronkan `backend-guide/API-CONTRACT.md` dengan `routes/api.php` sebelum mengubah adapter profil, versi/konflik draft, atau hapus akun BR-05. Uji live baru dilakukan setelah endpoint dan payload disepakati.
 - Pisahkan commit Frontend dari migration C-03 dan konfigurasi staging supaya review serta rollback tetap terarah. Kontrak profil, bentuk draft/error, konflik versi/idempotensi, dan penghapusan BR-05 harus dikonfirmasi sebelum adapter Frontend dianggap final.
 
 ## Cara mulai mengerjakan
@@ -49,7 +49,7 @@ Status di bawah mencatat apa yang ditemukan pada kode, bukan menyamakan prototip
 | FT-04 | Input teks dan perekaman suara | **Prototipe sebagian**: input lokal dan Web Speech Recognition browser. Belum ada rekaman/upload `MediaRecorder`, batas audio, atau `id_klien`. | Implementasikan input sesuai kontrak; minta izin setelah tindakan pengguna dan sediakan fallback teks. |
 | FT-05 | Status pemrosesan dan transisi draft | **Belum ada** state dari server untuk Menunggu Konfirmasi, Tersimpan, Dibatalkan, atau Kedaluwarsa. | Tampilkan status server secara eksplisit; jangan tampilkan Tersimpan sebelum respons server. |
 | FT-06 | Kartu konfirmasi dan koreksi | **Prototipe lokal ada**: modal dapat membuat/mengubah data demo. Belum terhubung ke endpoint update/simpan/batal. | Hubungkan draft, koreksi, simpan, dan batal; tangani retry/idempotensi. |
-| FT-07 | Ledger dan dashboard | **Demo data statis**; tidak membaca transaksi akun dari API. | Hubungkan data server; hanya Tersimpan masuk ledger dan hanya klasifikasi usaha masuk laporan usaha. Filter/porsi usaha-pribadi lanjutan tetap Fase 2. |
+| FT-07 | Ledger dan dashboard | **Integrasi server tersedia; verifikasi live tertunda**. Ledger dan dashboard memiliki state terpisah dari demo; ringkasan Transaksi memakai ringkasan server atau placeholder, bukan angka statis demo. | Uji endpoint end-to-end setelah kontrak dan routes Backend sinkron. Hanya Tersimpan masuk ledger dan hanya klasifikasi usaha masuk laporan usaha. Filter/porsi usaha-pribadi lanjutan tetap Fase 2. |
 | FT-08 | Laporan bulanan | **Demo cetak browser**; belum ada PDF server. Konten SAK EMKM/KUR dan saldo kas yang terlihat bukan cakupan MVP. | Buat laporan Arus Kas & Laba-Rugi bulanan sesuai definisi resmi dan disclaimer yang ditentukan. |
 | FT-09 | Privasi, ekspor, hapus akun, bantuan | **Kontrol demo saja**: CSV dari array lokal dan hapus data contoh. Ekspor/hapus akun server belum ada. | Hubungkan ke endpoint yang disetujui dan tampilkan hasil aktual. |
 | FT-10 | Aksesibilitas, Bahasa Indonesia, privasi klien | **Sebagian fondasi UI ada** (mis. fokus terlihat); audit dan hasil pengujian belum ada. | Uji keyboard, label, kontras, target sentuh, error, serta kebersihan data sensitif. |
@@ -58,7 +58,7 @@ Status di bawah mencatat apa yang ditemukan pada kode, bukan menyamakan prototip
 
 ### Langkah kerja berikutnya
 
-1. **Penyelarasan kontrak (prasyarat lintas tim):** cocokkan route intake/konfirmasi yang tersedia dengan skema request/response, autentikasi, consent, error/retry, dan status transaksi. Jangan menebak field atau menganggap route tersedia berarti kontrak sudah lengkap.
+1. **Penyelarasan kontrak (prasyarat lintas tim):** tunggu `backend-guide/API-CONTRACT.md` dan `routes/api.php` disinkronkan, lalu cocokkan request/response, autentikasi, consent, error/retry, dan status transaksi. Jangan menebak field atau menganggap route tersedia berarti kontrak sudah lengkap.
 2. **Alur inti FT-04 → FT-05 → FT-06:** kirim input teks/audio dengan `id_klien` unik, tampilkan hasil sebagai draft beserta status, lalu izinkan koreksi/simpan/batal. Simpan hanya setelah konfirmasi server.
 3. **FT-07 → FT-08:** setelah alur transaksi dan API siap, hubungkan ledger/dashboard lalu laporan bulanan berdasarkan transaksi yang memenuhi aturan MVP.
 4. Lanjutkan FT-03/FT-09 untuk rilis bersama Backend, lalu FT-10/FT-11 untuk aksesibilitas, PWA, dan uji perangkat. FT-12 tetap ditunda sampai ada persetujuan.
