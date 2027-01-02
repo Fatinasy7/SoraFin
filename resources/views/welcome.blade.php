@@ -7,6 +7,7 @@
         <meta name="description" content="SoraFin membantu UMKM mencatat transaksi dan memantau keuangan usaha.">
         <link rel="icon" type="image/png" href="{{ asset('images/sorafin-logo.png') }}">
         <title>SoraFin — Pembukuan Usaha</title>
+        <script id="google-identity-services" src="https://accounts.google.com/gsi/client" async defer></script>
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="min-h-screen bg-canvas text-ink antialiased">
@@ -69,11 +70,18 @@
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></svg>
                             <i></i>
                         </button>
-                        <button class="profile-button" data-open-onboarding><span>WS</span><span>Warung Bu Sri</span><b>⌄</b></button>
+                        <button class="profile-button" id="auth-button" type="button"><span>G</span><span>Masuk dengan Google</span><b>⌄</b></button>
                     </div>
                 </header>
 
                 <main class="main-content">
+                    <div class="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" id="demo-mode-notice" role="status">
+                        <strong>Mode demo.</strong> Data yang ditampilkan berasal dari contoh atau memori halaman ini; belum tersimpan di server.
+                    </div>
+                    <div class="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950" id="server-mode-notice" role="status" hidden>
+                        <strong>Mode server aktif untuk ledger dan ringkasan.</strong> Laporan, ekspor, dan cetak yang belum terhubung tetap demo/sisi klien.
+                    </div>
+                    <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" id="api-notice" role="status" aria-live="polite" hidden></div>
                     <section class="view-panel is-visible" id="view-home" data-view="home">
                         <div class="page-heading">
                             <div><p class="eyebrow">JUMAT, 24 OKTOBER 2024</p><h1>Selamat pagi, Bu Sri <span>☀️</span></h1><p class="heading-copy">Yuk, catat transaksi hari ini. Pembukuan rapi, usaha makin maju.</p></div>
@@ -82,6 +90,45 @@
                             </button>
                         </div>
 
+                        <section class="server-home-dashboard" id="server-home-dashboard" hidden>
+                            <section class="card mb-6 p-5">
+                                <div class="section-title-row">
+                                    <div><span class="eyebrow">DATA TERSIMPAN DI SERVER</span><h2>Ringkasan periode</h2></div>
+                                </div>
+                                <form class="filter-toolbar" id="summary-period-form">
+                                    <label class="form-label">Dari<input id="summary-from" name="dari" type="date" required></label>
+                                    <label class="form-label">Sampai<input id="summary-to" name="sampai" type="date" required></label>
+                                    <button class="button button-primary" type="submit">Terapkan periode</button>
+                                </form>
+                                <p class="mt-3 text-sm text-slate-600" id="summary-status" role="status" aria-live="polite">Pilih periode untuk memuat ringkasan.</p>
+                            </section>
+                            <section class="mb-6">
+                                <div class="section-title-row"><div><span class="eyebrow">KLASIFIKASI USAHA</span><h2>Transaksi usaha</h2></div></div>
+                                <div class="summary-grid">
+                                    <article class="card summary-card"><div class="summary-label"><span class="summary-icon income-icon">↓</span><span>Pemasukan</span></div><strong class="summary-amount" id="summary-business-income">—</strong><small id="summary-business-count">Menunggu data server</small></article>
+                                    <article class="card summary-card"><div class="summary-label"><span class="summary-icon expense-icon">↑</span><span>Pengeluaran</span></div><strong class="summary-amount expense-text" id="summary-business-expense">—</strong><small>Transaksi tersimpan dalam periode</small></article>
+                                    <article class="card summary-card profit-card"><div class="summary-label"><span class="summary-icon profit-icon">↗</span><span>Selisih</span></div><strong class="summary-amount" id="summary-business-net">—</strong><small>Usaha · sesuai ringkasan API</small></article>
+                                </div>
+                            </section>
+                            <section class="mb-6">
+                                <div class="section-title-row"><div><span class="eyebrow">KLASIFIKASI PRIBADI</span><h2>Transaksi pribadi</h2></div></div>
+                                <div class="summary-grid">
+                                    <article class="card summary-card"><div class="summary-label"><span class="summary-icon income-icon">↓</span><span>Pemasukan</span></div><strong class="summary-amount" id="summary-personal-income">—</strong><small id="summary-personal-count">Menunggu data server</small></article>
+                                    <article class="card summary-card"><div class="summary-label"><span class="summary-icon expense-icon">↑</span><span>Pengeluaran</span></div><strong class="summary-amount expense-text" id="summary-personal-expense">—</strong><small>Transaksi tersimpan dalam periode</small></article>
+                                    <article class="card summary-card profit-card"><div class="summary-label"><span class="summary-icon profit-icon">↗</span><span>Selisih</span></div><strong class="summary-amount" id="summary-personal-net">—</strong><small>Pribadi · sesuai ringkasan API</small></article>
+                                </div>
+                            </section>
+                            <section class="card recent-card">
+                                <div class="section-title-row"><div><span class="eyebrow">LEDGER SERVER</span><h2>Transaksi tersimpan terbaru</h2></div><button class="text-button" data-nav="transactions">Buka ledger →</button></div>
+                                <p class="mb-3 text-sm text-slate-600" id="server-recent-status" role="status" aria-live="polite"></p>
+                                <div class="table-wrap">
+                                    <table id="server-recent-table"><thead><tr><th>Transaksi</th><th>Tanggal</th><th>Jenis</th><th>Klasifikasi</th><th class="align-right">Nominal</th></tr></thead><tbody id="server-recent-transactions"></tbody></table>
+                                    <div class="empty-state" id="empty-server-recent" hidden><strong>Tidak ada transaksi tersimpan sesuai filter ledger.</strong></div>
+                                </div>
+                            </section>
+                        </section>
+
+                        <div id="demo-home-dashboard">
                         <div class="summary-grid">
                             <article class="card summary-card">
                                 <div class="summary-label"><span class="summary-icon income-icon">↓</span><span>Uang masuk hari ini</span><span class="trend-pill">↑ 12%</span></div>
@@ -108,19 +155,25 @@
                                 </div>
                                 <div class="voice-prompt">
                                     <span class="sparkle">✦</span>
-                                    <div><strong>Tekan dan ucapkan transaksi</strong><p>Contoh: “Beli telur 3 kilo 85 ribu untuk warung”</p></div>
+                                    <div><strong>Catat teks atau unggah suara</strong><p>Hasil hanya menjadi transaksi server setelah ditinjau dan disimpan.</p></div>
                                 </div>
                                 <div class="voice-controls">
                                     <button class="mic-button" id="voice-button" aria-label="Mulai rekam transaksi">
                                         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/></svg>
                                     </button>
-                                    <span><strong id="voice-state">Bicara untuk mulai</strong><small id="voice-hint">Bahasa Indonesia · Otomatis</small></span>
+                                    <span><strong id="voice-state">Isi teks dengan suara browser</strong><small id="voice-hint">Hasil ucapan masuk sebagai teks; belum terkirim</small></span>
                                 </div>
-                                <div class="suggestion-row"><span>Coba ucapkan:</span><button data-voice-example="Beli bensin 20 ribu pribadi">“Beli bensin 20rb pribadi”</button><button data-voice-example="Jual beras 5 kg 75 ribu usaha">“Jual beras 5kg 75rb usaha”</button></div>
+                                <div class="suggestion-row"><span>Contoh teks:</span><button type="button" data-voice-example="Beli bensin 20 ribu pribadi">“Beli bensin 20rb pribadi”</button><button type="button" data-voice-example="Jual beras 5 kg 75 ribu usaha">“Jual beras 5kg 75rb usaha”</button></div>
                                 <form class="quick-entry" id="quick-entry-form">
                                     <label for="quick-entry">Atau ketik transaksi secara manual</label>
                                     <div><input id="quick-entry" name="description" placeholder="Contoh: Penjualan hari ini..." required><button class="button button-primary" type="submit">Kirim <span>→</span></button></div>
                                 </form>
+                                <form class="quick-entry" id="audio-intake-form">
+                                    <label for="audio-intake-file">Atau unggah rekaman suara (WebM/MP4, maksimal 25 MB)</label>
+                                    <div><input id="audio-intake-file" name="audio" type="file" accept="audio/webm,audio/mp4,.webm,.mp4" required><button class="button button-outline" type="submit">Proses suara</button></div>
+                                </form>
+                                <div class="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" id="intake-status" role="status" aria-live="polite" hidden></div>
+                                <button class="text-button mt-2" id="retry-intake" type="button" hidden>Ulangi pengiriman yang sama</button>
                             </section>
 
                             <section class="card cash-card">
@@ -153,6 +206,7 @@
                                 </table>
                             </div>
                         </section>
+                        </div>
                     </section>
 
                     <section class="view-panel" id="view-transactions" data-view="transactions" hidden>
@@ -166,31 +220,45 @@
                             <article class="card balance-card"><span>Pengeluaran bulan ini</span><strong class="expense-text">Rp 13.000.000</strong><small>Termasuk biaya operasional</small></article>
                         </div>
                         <section class="card ledger-card">
-                            <div class="section-title-row ledger-heading"><div><h2>Riwayat transaksi</h2><p class="heading-copy">Catatan harian usaha dan pribadi</p></div><button class="button button-outline" id="export-transactions">↓ Ekspor CSV</button></div>
+                            <div class="section-title-row ledger-heading"><div><h2>Riwayat transaksi</h2><p class="heading-copy">Pilih data demo atau ledger tersimpan dari server.</p></div><button class="button button-outline" id="export-transactions">↓ Ekspor CSV demo (browser)</button></div>
+                            <p class="mb-3 text-sm text-slate-600" id="server-export-note" hidden>Ekspor server belum tersedia. CSV hanya dapat dibuat dari array demo di browser.</p>
+                            <div class="mb-4 flex flex-wrap items-center gap-2" aria-label="Sumber data ledger">
+                                <button class="button button-outline" type="button" data-ledger-source="server" aria-pressed="false">Transaksi server</button>
+                                <button class="button button-outline" type="button" data-ledger-source="demo" aria-pressed="true">Data demo</button>
+                                <span class="text-sm text-slate-600" id="ledger-source-status" role="status" aria-live="polite">Sumber: demo di memori halaman.</span>
+                            </div>
                             <div class="filter-toolbar">
-                                <label class="search-field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input id="transaction-search" type="search" placeholder="Cari transaksi..."></label>
-                                <select id="wallet-filter" aria-label="Filter dompet"><option value="all">Semua dompet</option><option value="Kas Usaha">Kas Usaha</option><option value="Kas Pribadi">Kas Pribadi</option></select>
-                                <select id="type-filter" aria-label="Filter jenis transaksi"><option value="all">Semua transaksi</option><option value="income">Pemasukan</option><option value="expense">Pengeluaran</option></select>
+                                <label class="search-field" id="demo-search-field"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input id="transaction-search" type="search" placeholder="Cari transaksi demo..."></label>
+                                <label class="form-label" id="ledger-from-label">Dari<input id="ledger-from" type="date" aria-label="Tanggal mulai"></label>
+                                <label class="form-label" id="ledger-to-label">Sampai<input id="ledger-to" type="date" aria-label="Tanggal akhir"></label>
+                                <select id="type-filter" aria-label="Filter jenis transaksi"><option value="all">Semua jenis</option><option value="pemasukan">Pemasukan</option><option value="pengeluaran">Pengeluaran</option></select>
+                                <select id="classification-filter" aria-label="Filter klasifikasi"><option value="all">Semua klasifikasi</option><option value="usaha">Usaha</option><option value="pribadi">Pribadi</option></select>
+                                <select id="ledger-sort" aria-label="Urutan transaksi"><option value="terbaru">Terbaru</option><option value="terlama">Terlama</option></select>
+                                <label class="form-label" id="ledger-page-size-label">Per halaman<select id="ledger-page-size" aria-label="Jumlah transaksi per halaman"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label>
                                 <button class="text-button reset-button" id="reset-filters">Reset filter</button>
                             </div>
+                            <p class="mb-3 text-sm text-slate-600" id="ledger-status" role="status" aria-live="polite"></p>
                             <div class="table-wrap">
-                                <table class="ledger-table"><thead><tr><th>Transaksi</th><th>Tanggal</th><th>Kategori</th><th>Dompet</th><th class="align-right">Nominal</th><th></th></tr></thead><tbody id="transaction-list"></tbody></table>
-                                <div class="empty-state" id="empty-transactions" hidden><span>⌕</span><strong>Transaksi tidak ditemukan</strong><p>Coba ubah kata kunci atau filter Anda.</p></div>
+                                <table class="ledger-table"><thead><tr><th>Transaksi</th><th>Tanggal</th><th>Jenis</th><th>Klasifikasi</th><th class="align-right">Nominal</th><th></th></tr></thead><tbody id="transaction-list"></tbody></table>
+                                <div class="empty-state" id="empty-transactions" hidden><span>⌕</span><strong id="empty-transactions-title">Transaksi tidak ditemukan</strong><p id="empty-transactions-copy">Coba ubah kata kunci atau filter Anda.</p></div>
                             </div>
-                            <div class="ledger-footer"><span id="transaction-count">Menampilkan transaksi terbaru</span><button class="text-button" data-toast="Semua transaksi demo sudah ditampilkan.">Lihat selengkapnya →</button></div>
+                            <div class="ledger-footer"><span id="transaction-count">Menampilkan transaksi terbaru</span><div class="flex items-center gap-3"><button class="text-button" id="ledger-previous" type="button" disabled>← Sebelumnya</button><span id="ledger-page-indicator">—</span><button class="text-button" id="ledger-next" type="button" disabled>Berikutnya →</button></div></div>
                         </section>
                         <section class="audit-card"><div class="audit-copy"><span class="audit-badge">✓</span><div><strong>Audit dompet kas</strong><p>Pemisahan kas usaha dan pribadi membantu menjaga kesehatan keuangan usaha.</p></div></div><div class="audit-bar"><span></span><i></i></div><div class="audit-legend"><span><i class="legend-dot green-dot"></i> Usaha <strong>72%</strong></span><span><i class="legend-dot amber-dot"></i> Pribadi <strong>28%</strong></span><button class="text-button" data-nav="reports">Lihat analisis →</button></div></section>
                     </section>
 
                     <section class="view-panel" id="view-reports" data-view="reports" hidden>
                         <div class="page-heading">
-                            <div><p class="eyebrow">RINGKASAN KEUANGAN</p><h1>Laporan SAK EMKM &amp; KUR</h1><p class="heading-copy">Ringkasan usaha yang siap membantu persiapan pengajuan pembiayaan.</p></div>
-                            <button class="button button-outline" data-toast="Periode laporan: Oktober 2024">▦ Oktober 2024 <span>⌄</span></button>
+                            <div><p class="eyebrow">PRATINJAU LAPORAN DEMO</p><h1>Contoh laporan SAK EMKM &amp; KUR</h1><p class="heading-copy">Simulasi tampilan laporan; belum dihasilkan dari data server.</p></div>
+                            <button class="button button-outline" data-toast="Periode contoh demo: Oktober 2024">▦ Periode contoh: Oktober 2024 <span>⌄</span></button>
+                        </div>
+                        <div class="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950" role="note">
+                            <strong>Hanya demo sisi klien.</strong> Angka dan grafik di halaman ini adalah contoh statis, bukan data tersimpan di server. Cetak hanya membuka dialog cetak browser; pratinjau ini bukan laporan resmi dan belum diverifikasi sesuai SAK EMKM atau persyaratan KUR.
                         </div>
                         <section class="kur-banner">
-                            <div class="kur-banner-top"><span class="kur-emblem">✦</span><span>STANDAR PERBANKAN NASIONAL</span><span class="kur-version">SAK EMKM</span></div>
-                            <div class="kur-banner-content"><div><h2>Laporan Keuangan Sederhana</h2><h3>(Standar SAK EMKM &amp; Bank KUR)</h3><p>Format otomatis sesuai kriteria verifikator bank tanpa istilah akuntansi yang rumit.</p></div><div class="kur-score"><strong>94</strong><span>/100</span></div></div>
-                            <div class="kur-status"><span>✓ Arus kas stabil</span><span>✓ Margin laba 29,5%</span><strong>Tinggi / Siap Ajukan</strong></div>
+                            <div class="kur-banner-top"><span class="kur-emblem">✦</span><span>SIMULASI FORMAT</span><span class="kur-version">DEMO</span></div>
+                            <div class="kur-banner-content"><div><h2>Contoh ringkasan keuangan</h2><h3>(Simulasi format SAK EMKM &amp; KUR)</h3><p>Isi contoh ini belum diambil dari server dan tidak menyatakan kesesuaian terhadap standar atau penilaian bank.</p></div><div class="kur-score"><strong>—</strong><span>demo</span></div></div>
+                            <div class="kur-status"><span>Contoh arus kas</span><span>Contoh margin 29,5%</span><strong>Pratinjau saja · tidak dinilai</strong></div>
                         </section>
                         <div class="report-layout">
                             <div class="report-main">
@@ -204,9 +272,9 @@
                             </div>
                             <aside class="card assets-card"><div class="section-title-row"><div><p class="eyebrow">INFORMASI TAMBAHAN</p><h2>Data neraca</h2></div><span class="sync-tag">Auto-sync</span></div><p class="assets-intro">Data pendukung untuk lampiran pengajuan KUR SAK EMKM.</p><label>Saldo kas &amp; rekening toko<div class="asset-input"><span>Rp</span><strong>3.850.000</strong><span>▣</span></div></label><small class="asset-note">Uang tunai di laci kasir + rekening toko</small><div class="asset-pair"><label>Utang supplier<div class="asset-input"><span>Rp</span><strong>1.500.000</strong></div><small class="asset-warning">Jatuh tempo 7 hari</small></label><label>Piutang pelanggan<div class="asset-input"><span>Rp</span><strong>400.000</strong></div><small>3 langganan tetap</small></label></div><label>Estimasi aset &amp; inventaris<div class="asset-input"><span>Rp</span><strong>24.500.000</strong><span>▦</span></div></label><small class="asset-note">Etalase kaca, freezer, motor operasional</small></aside>
                         </div>
-                        <div class="report-callout"><span class="callout-seal">SAK<br>EMKM</span><div><strong>Format resmi lampiran bank</strong><p>Data pembukuan tersusun untuk membantu proses verifikasi dan rekapitulasi operasional.</p></div><span class="callout-tag">KUR 2024</span></div>
-                        <div class="report-actions"><button class="button button-primary report-download" id="download-report">↓ Unduh PDF laporan siap KUR (SAK EMKM)</button><button class="button button-outline" data-toast="Fitur berbagi laporan akan tersedia setelah akun terhubung.">▥ Bagikan rekap kas ke akuntan / pendamping UMKM</button></div>
-                        <p class="report-disclaimer">Laporan ini merupakan ringkasan pembukuan dan bukan jaminan persetujuan pinjaman.</p>
+                        <div class="report-callout"><span class="callout-seal">CONTOH<br>DEMO</span><div><strong>Contoh susunan laporan</strong><p>Bukan dokumen resmi bank dan belum diverifikasi sebagai laporan SAK EMKM/KUR.</p></div><span class="callout-tag">DEMO</span></div>
+                        <div class="report-actions"><button class="button button-primary report-download" id="download-report">Cetak pratinjau demo (sisi klien)</button><button class="button button-outline" data-toast="Berbagi laporan server belum tersedia; konten ini hanya pratinjau demo.">▥ Bagikan pratinjau demo</button></div>
+                        <p class="report-disclaimer">Pratinjau ini menggunakan angka contoh statis, bukan data server atau laporan resmi/terverifikasi SAK EMKM/KUR, dan bukan jaminan persetujuan pinjaman.</p>
                     </section>
 
                     <section class="view-panel" id="view-settings" data-view="settings" hidden>
@@ -214,7 +282,7 @@
                         <div class="settings-grid">
                             <section class="card settings-card profile-settings-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">⌂</span><div><h2>Akun &amp; profil toko</h2><p>Informasi usaha yang tersimpan di perangkat ini</p></div></div><button class="text-button" data-open-onboarding>Ubah profil</button></div><div class="shop-profile"><span class="large-shop-avatar">⌂</span><div><span class="profile-id">ID: UMKM-IBR-849</span><h3>Warung Bu Sri</h3><p>Sembako &amp; kuliner harian · Pasar Kranggan</p></div></div><div class="storage-grid"><div class="storage-tile"><span>Penyimpanan lokal <b>▣</b></span><strong><span id="saved-count">142</span> Data</strong><small>Tersedia tanpa internet</small></div><div class="storage-tile"><span>Google Drive Cloud <b>↻</b></span><strong>Aktif terhubung</strong><small>Sinkron terakhir 10:45 WIB</small></div></div></section>
                             <section class="card settings-card reminder-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">♧</span><div><h2>Pengingat ramah</h2><p>Notifikasi ringan agar pencatatan tidak terlewat</p></div></div></div><label class="reminder-row"><span class="reminder-symbol">◷</span><span class="reminder-copy"><strong>Pengingat tutup toko harian</strong><small>Ingatkan saya merekap sisa uang kas sebelum tidur.</small></span><span class="reminder-time">20:00 WIB</span><input type="checkbox" class="toggle-input" checked aria-label="Pengingat tutup toko harian"><span class="toggle-switch"></span></label><label class="reminder-row"><span class="reminder-symbol">▤</span><span class="reminder-copy"><strong>Ringkasan laba mingguan</strong><small>Dikirim setiap Ahad pagi melalui WhatsApp.</small></span><span class="reminder-time">WhatsApp</span><input type="checkbox" class="toggle-input" checked aria-label="Ringkasan laba mingguan"><span class="toggle-switch"></span></label></section>
-                            <section class="card settings-card data-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">▣</span><div><h2>Manajemen &amp; cadangan data</h2><p>Kelola berkas pembukuan kas warung Anda.</p></div></div></div><button class="export-tile" id="export-backup"><span class="export-icon">↓</span><span><strong>Ekspor transaksi demo</strong><small>Unduh transaksi yang tampil dalam format CSV</small></span><span>›</span></button><div class="privacy-box"><div class="privacy-heading"><span>⚠</span><div><strong>Hapus transaksi demo</strong><p>Hapus daftar transaksi contoh dari tampilan ini.</p></div></div><button class="button button-danger" id="clear-data">Hapus data demo</button></div></section>
+                            <section class="card settings-card data-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">▣</span><div><h2>Manajemen &amp; cadangan data</h2><p>Kelola berkas pembukuan kas warung Anda.</p></div></div></div><button class="export-tile" id="export-backup"><span class="export-icon">↓</span><span><strong>Ekspor CSV demo (sisi klien)</strong><small>CSV dibuat di browser dari array demo; bukan ekspor data server.</small></span><span>›</span></button><div class="privacy-box"><div class="privacy-heading"><span>⚠</span><div><strong>Hapus transaksi demo</strong><p>Hapus daftar transaksi contoh dari tampilan ini.</p></div></div><button class="button button-danger" id="clear-data">Hapus data demo</button></div></section>
                             <section class="card privacy-card"><span class="privacy-shield">✓</span><div><p class="eyebrow">PRIVASI ANDA</p><h2>Data tetap milik Anda</h2><p>SoraFin hanya memproses contoh transaksi pada sesi browser ini. Jangan masukkan data pribadi atau keuangan sensitif ke dalam demo.</p></div></section>
                         </div>
                         <p class="settings-footer">SoraFin · Antarmuka demo UI/UX<br><span>Dirancang ramah pedagang Indonesia</span></p>
@@ -238,7 +306,46 @@
                     <label class="form-label">Deskripsi transaksi<input id="transaction-description" name="description" required placeholder="Contoh: Penjualan paket sembako"></label>
                     <div class="form-pair"><label class="form-label">Nominal (rupiah)<input id="transaction-amount" name="amount" type="number" min="1" step="1" required placeholder="150000"></label><label class="form-label">Jenis transaksi<select id="transaction-type" name="type"><option value="expense">Pengeluaran</option><option value="income">Pemasukan</option></select></label></div>
                     <label class="form-label">Dompet kas<select id="transaction-wallet" name="wallet"><option>Kas Usaha</option><option>Kas Pribadi</option></select></label>
-                    <div class="modal-actions"><button class="button button-outline" type="button" data-close-modal>Batal</button><button class="button button-primary" type="submit">✓ Simpan ke buku kas</button></div>
+                    <div class="modal-actions"><button class="button button-outline" type="button" data-close-modal>Batal</button><button class="button button-primary" type="submit">Simpan perubahan demo</button></div>
+                </form>
+            </section>
+        </div>
+
+        <div class="modal-backdrop" id="draft-modal" hidden>
+            <section class="modal-card transaction-modal" role="dialog" aria-modal="true" aria-labelledby="draft-title">
+                <div class="modal-heading">
+                    <div><span class="status-pill"><i></i> Draft dari server</span><h2 id="draft-title">Periksa transaksi</h2></div>
+                </div>
+                <p class="heading-copy">Periksa dan koreksi hasil ekstraksi. Transaksi baru tersimpan setelah Anda menekan tombol simpan.</p>
+                <div class="privacy-box" id="draft-status" role="status" aria-live="polite"></div>
+                <form id="draft-form">
+                    <label class="form-label">Tanggal<input id="draft-date" name="tanggal" type="date"></label>
+                    <label class="form-label">Item / deskripsi<input id="draft-item" name="item" maxlength="255"></label>
+                    <div class="form-pair">
+                        <label class="form-label">Jumlah<input id="draft-quantity" name="jumlah" type="number" min="0.001" step="0.001" inputmode="decimal"></label>
+                        <label class="form-label">Satuan<input id="draft-unit" name="satuan" maxlength="50" placeholder="contoh: kg, gelas"></label>
+                    </div>
+                    <label class="form-label">Nominal total (rupiah)<input id="draft-total" name="harga_total" type="number" min="0" step="1" inputmode="numeric"></label>
+                    <div class="form-pair">
+                        <label class="form-label">Jenis transaksi
+                            <select id="draft-type" name="jenis">
+                                <option value="">Pilih jenis</option>
+                                <option value="pemasukan">Pemasukan</option>
+                                <option value="pengeluaran">Pengeluaran</option>
+                            </select>
+                        </label>
+                        <label class="form-label">Klasifikasi
+                            <select id="draft-classification" name="klasifikasi">
+                                <option value="">Pilih klasifikasi</option>
+                                <option value="usaha">Usaha</option>
+                                <option value="pribadi">Pribadi</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="modal-actions">
+                        <button class="button button-outline" id="cancel-draft" type="button">Batalkan draft</button>
+                        <button class="button button-primary" id="save-draft" type="submit">Simpan transaksi</button>
+                    </div>
                 </form>
             </section>
         </div>
@@ -253,6 +360,60 @@
                     <div class="privacy-box onboarding-privacy"><strong>Privasi &amp; data</strong><p>Ini hanya demo tampilan. Profil tidak dikirim ke server atau disimpan setelah halaman ditutup.</p></div>
                     <div class="modal-actions"><button class="button button-outline" type="button" data-close-modal>Batal</button><button class="button button-primary" type="submit">✓ Simpan profil</button></div>
                 </form>
+            </section>
+        </div>
+
+        <div class="modal-backdrop" id="auth-modal" data-google-client-id="{{ config('sorafin_auth.google.client_id') }}" hidden>
+            <section class="modal-card onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+                <div class="modal-heading">
+                    <div><span class="eyebrow">AKUN SORAFIN</span><h2 id="auth-title">Masuk dengan Google</h2></div>
+                    <button class="icon-button modal-close" type="button" data-close-modal aria-label="Tutup">×</button>
+                </div>
+                <p class="heading-copy" id="auth-message" role="status" aria-live="polite">Memuat informasi akun...</p>
+                <div class="privacy-box">
+                    <strong>Persetujuan pemrosesan data</strong>
+                    <p class="mt-2 text-sm" id="consent-version">Memuat versi resmi...</p>
+                    <p class="mt-2 max-h-48 overflow-y-auto text-sm" id="consent-text">Memuat teks resmi...</p>
+                </div>
+                <div id="google-auth-panel" class="mt-5">
+                    <div id="google-button-container" class="flex justify-center"></div>
+                </div>
+                <form id="registration-form" hidden>
+                    <label class="form-label">Nama usaha
+                        <input id="registration-business-name" name="nama_usaha" maxlength="255" required autocomplete="organization">
+                    </label>
+                    <label class="form-label">Jenis usaha
+                        <select id="registration-business-type" name="jenis_usaha" required>
+                            <option value="">Pilih jenis usaha</option>
+                            <option value="Toko kelontong">Toko kelontong</option>
+                            <option value="Kuliner">Kuliner</option>
+                            <option value="Jasa">Jasa</option>
+                            <option value="Fashion dan kriya">Fashion dan kriya</option>
+                            <option value="Lainnya">Lainnya</option>
+                        </select>
+                    </label>
+                    <label class="mt-4 flex items-start gap-3 text-sm">
+                        <input id="registration-consent" class="mt-1 h-4 w-4 accent-brand" type="checkbox" required>
+                        <span>Saya telah membaca dan menyetujui pemrosesan data sesuai teks resmi di atas.</span>
+                    </label>
+                    <div class="modal-actions">
+                        <button class="button button-outline" type="button" data-close-modal>Batal</button>
+                        <button class="button button-primary" type="submit">Buat akun &amp; setujui</button>
+                    </div>
+                </form>
+                <form id="existing-consent-form" hidden>
+                    <label class="mt-4 flex items-start gap-3 text-sm">
+                        <input id="existing-consent" class="mt-1 h-4 w-4 accent-brand" type="checkbox" required>
+                        <span>Saya telah membaca dan menyetujui pemrosesan data sesuai teks resmi di atas.</span>
+                    </label>
+                    <div class="modal-actions">
+                        <button class="button button-outline" type="button" data-close-modal>Nanti</button>
+                        <button class="button button-primary" type="submit">Saya menyetujui</button>
+                    </div>
+                </form>
+                <div id="auth-session-panel" class="modal-actions" hidden>
+                    <button class="button button-outline" type="button" data-close-modal>Tutup</button>
+                </div>
             </section>
         </div>
 
