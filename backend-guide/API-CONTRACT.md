@@ -1,7 +1,7 @@
 # Kontrak API Backend SoraFin
 
 **Status:** Draft untuk review Backend, Product/System Analyst, dan Frontend  
-**Diselaraskan:** 16 Desember 2026  
+**Diselaraskan:** 2 Januari 2027
 **Rujukan:** [Product Requirements](../PRODUCT-REQUIREMENTS.md), [backlog Backend](./tasks.md)
 
 Dokumen ini mencatat perilaku API yang ada dan keputusan BE-00 yang ditetapkan pada SRS SoraFin v4.0 final (16 Desember 2026). Kontrak tetap draft sampai disetujui lintas tim. MVP_SoraFin masih berstatus draft untuk sign-off, sehingga perbedaan status dokumen dan rincian yang belum selaras tetap dicatat di bawah. Perilaku implementasi yang belum tersedia tidak dianggap selesai hanya karena sudah ditetapkan dalam SRS.
@@ -211,7 +211,7 @@ Kolom `kedaluwarsa_pada` tersedia, tetapi intake saat ini tidak mengisinya. Kare
 | `field_kosong` | array nama field | Nilai yang belum tersedia |
 | `field_ragu` | array nama field | Nilai yang perlu ditinjau pengguna |
 
-Draft boleh memiliki field kosong/ragu. Hanya konfirmasi `simpan` yang mengubah status menjadi `Tersimpan`. Aturan laporan hanya untuk transaksi terkonfirmasi berklasifikasi `usaha` sebagaimana Product Requirements; endpoint ledger/laporan belum tersedia.
+Draft boleh memiliki field kosong/ragu. Hanya konfirmasi `simpan` yang mengubah status menjadi `Tersimpan`. BE-06 kini menyediakan endpoint ledger dan ringkasan dashboard untuk transaksi terkonfirmasi; generator laporan server BE-07 belum tersedia. Aturan laporan tetap hanya untuk transaksi terkonfirmasi berklasifikasi `usaha` sebagaimana Product Requirements.
 
 ## 6. Keputusan dan pekerjaan yang masih terbuka
 
@@ -252,20 +252,20 @@ Perubahan implementasi untuk mengubah perilaku dalam kontrak harus ditinjau terp
 
 ## 9. Ledger dan ringkasan dashboard (BE-06)
 
-Bagian ini adalah draf kontrak awal BE-06 untuk review Backend, Product, dan Frontend. Endpoint belum diimplementasikan.
+Endpoint BE-06 telah diimplementasikan dan diuji. Kontrak di bawah tetap draft untuk review Backend, Product, dan Frontend.
 
 ### Aturan umum BE-06
 
-- Kedua endpoint memerlukan middleware `pengguna.session` dan `pengguna.consent`; consent aktif `mvp-v1.0` wajib.
-- Tenant scope selalu berasal dari pengguna terautentikasi dan `id_usaha` miliknya. Klien tidak dapat memilih usaha melalui query parameter.
-- Data ledger dan ringkasan hanya menghitung transaksi berstatus `Tersimpan`; draft, transaksi `Dibatalkan`, dan `Kedaluwarsa` tidak disertakan.
-- Nilai `tanggal` adalah tanggal kalender usaha. Filter periode bersifat inklusif dan memakai timezone pada `usaha.zona_waktu`; kolom transaksi bertipe `date`, jadi tanggal tidak dikonversi ke UTC.
+- Kedua endpoint memakai middleware `pengguna.session` dan `pengguna.consent`; consent aktif `mvp-v1.0` wajib.
+- Isolasi usaha diambil dari pengguna terautentikasi (`pengguna.id_usaha`); klien tidak dapat memilih usaha lewat parameter request.
+- Ledger dan agregasi hanya memakai transaksi berstatus `Tersimpan`; draft, `Dibatalkan`, dan `Kedaluwarsa` tidak dihitung.
+- Filter tanggal bersifat inklusif pada kolom tanggal kalender transaksi bertipe `date`; ringkasan mengembalikan timezone usaha sebagai metadata.
 - `harga_total`, pemasukan, pengeluaran, dan selisih dinyatakan sebagai integer rupiah.
 - Error mengikuti bentuk API yang saat ini berlaku: `401` untuk sesi tidak sah, `403` dengan `code: "consent_required"` untuk consent tidak aktif, dan response validasi Laravel `422` untuk query tidak valid.
 
 ### `GET /api/v1/transaksi`
 
-Mengembalikan daftar ledger terkonfirmasi milik usaha dari sesi aktif.
+Mengembalikan daftar ledger terkonfirmasi milik usaha dari sesi aktif, memakai query tenant-scoped dan mengurutkan hasil secara deterministik.
 
 Query parameter:
 
@@ -281,7 +281,7 @@ Query parameter:
 
 `dari` dan `sampai` dapat dipakai sendiri-sendiri. Jika keduanya dikirim, `dari` tidak boleh melewati `sampai`. Pengurutan `terbaru` menggunakan `tanggal DESC, id_transaksi DESC`; `terlama` menggunakan kedua field secara ascending agar hasil deterministik.
 
-Respons `200 OK` berisi `data` dan `meta` pagination/filter. Setiap item hanya mengekspos field ledger yang diperlukan: `id_transaksi`, `tanggal`, `item`, `jumlah`, `satuan`, `harga_total`, `jenis`, `klasifikasi`, `status`, dan `versi`. Field internal seperti `id_pesan`, `id_pencatat`, dan log audit tidak dikembalikan.
+Respons `200 OK` berisi `data` dan `meta` pagination/filter. Metadata mencakup halaman aktif, ukuran halaman, jumlah halaman, total, filter tanggal/jenis/klasifikasi yang diterapkan, dan urutan. Setiap item hanya mengekspos field ledger yang diperlukan: `id_transaksi`, `tanggal`, `item`, `jumlah`, `satuan`, `harga_total`, `jenis`, `klasifikasi`, `status`, dan `versi`. Field internal seperti `id_pesan`, `id_pencatat`, dan log audit tidak dikembalikan.
 
 Contoh respons:
 
@@ -306,6 +306,12 @@ Contoh respons:
     "per_page": 20,
     "last_page": 1,
     "total": 1,
+    "filters": {
+      "dari": null,
+      "sampai": null,
+      "jenis": null,
+      "klasifikasi": null
+    },
     "sort": "terbaru"
   }
 }
@@ -313,7 +319,7 @@ Contoh respons:
 
 ### `GET /api/v1/dashboard/ringkasan`
 
-Mengembalikan agregasi pemasukan, pengeluaran, dan selisih untuk transaksi `Tersimpan` di dalam periode yang diminta. `dari` dan `sampai` wajib, berupa tanggal `YYYY-MM-DD` yang inklusif pada kalender usaha; `dari` harus tidak melewati `sampai`. Ringkasan dipisahkan per `klasifikasi` (`usaha` dan `pribadi`), bukan difilter ke satu klasifikasi.
+Mengembalikan agregasi pemasukan, pengeluaran, selisih, dan jumlah transaksi untuk transaksi `Tersimpan` dalam periode yang diminta. `dari` dan `sampai` wajib, berupa tanggal `YYYY-MM-DD` inklusif; `dari` harus tidak melewati `sampai`. Ringkasan dipisahkan per `klasifikasi` (`usaha` dan `pribadi`), bukan difilter ke satu klasifikasi.
 
 Respons `200 OK` mengembalikan periode efektif dan timezone usaha serta nilai nol jika periode tidak memiliki transaksi:
 
@@ -343,4 +349,21 @@ Respons `200 OK` mengembalikan periode efektif dan timezone usaha serta nilai no
 
 Untuk setiap klasifikasi, `pemasukan` adalah jumlah `harga_total` berjenis `pemasukan`, `pengeluaran` adalah jumlah `harga_total` berjenis `pengeluaran`, dan `selisih` adalah pemasukan dikurangi pengeluaran. Draft dan status non-ledger tidak dihitung.
 
-Aturan laporan BE-07 yang hanya memakai klasifikasi `usaha` pada bagian kontrak data transaksi tetap berlaku untuk laporan; draf BE-06 ini memisahkan nilai usaha dan pribadi khusus pada ringkasan dashboard. Perubahan terhadap batas tersebut memerlukan persetujuan Product.
+Aturan laporan BE-07 yang hanya memakai klasifikasi `usaha` pada bagian kontrak data transaksi tetap berlaku untuk laporan; ringkasan dashboard memisahkan nilai usaha dan pribadi. Perubahan terhadap batas tersebut memerlukan persetujuan Product.
+
+### Verifikasi BE-06
+
+`php artisan test --compact tests/Feature/TransactionLedgerTest.php` lulus pada 2 Januari 2027: 21 tes, 107 assertion. Ini verifikasi terarah, bukan hasil full suite atau uji integrasi staging.
+
+Status BE-06 tidak menandakan seluruh kesiapan produk selesai: laporan server (BE-07), ekspor/penghapusan dan retensi data (BE-08), standardisasi error/observabilitas (BE-09), serta uji E2E/staging (BE-10) masih tertunda. Google OIDC belum diverifikasi live. Intake audio saat ini hanya menerima MIME WebM/MP4; AAC/OGG serta validasi codec dan matriks browser belum tersedia.
+
+## 10. Catatan integrasi singkat untuk Fitozulhian Jabatami
+
+Catatan ini merangkum urutan endpoint yang dapat dipakai Frontend untuk integrasi; kontrak API tetap memerlukan review lintas tim.
+
+1. **Login dan consent:** ambil teks/versi melalui `GET /api/v1/consent/text`, lalu kirim credential hasil Google Identity Services ke `POST /api/v1/auth/google`. Pendaftaran baru juga mengirim `nama_usaha`, `jenis_usaha`, `consent_accepted: true`, dan `consent_version: "mvp-v1.0"`. Respons login memberikan sesi untuk request berikutnya. Pengguna yang belum memiliki consent aktif dapat memakai `GET /api/v1/consent` dan memberi persetujuan melalui `POST /api/v1/consent` dengan `accepted` dan `version`; penarikan melalui `POST /api/v1/consent/withdraw`. Google OIDC live belum diverifikasi.
+2. **Intake:** kirim `POST /api/v1/input` dengan `id_klien` unik untuk operasi logis tersebut dan tepat satu input teks atau audio. Respons berisi draft yang harus ditinjau sebelum disimpan.
+3. **Konfirmasi:** koreksi draft melalui `PATCH /api/v1/transaksi/{id_transaksi}`, simpan melalui `POST /api/v1/transaksi/{id_transaksi}/simpan`, atau batalkan melalui `POST /api/v1/transaksi/{id_transaksi}/batal`.
+4. **Ledger dan dashboard:** `GET /api/v1/transaksi` menyediakan filter tanggal/jenis/klasifikasi, pagination, dan urutan; `GET /api/v1/dashboard/ringkasan` memerlukan periode `dari` dan `sampai`. Keduanya hanya mengembalikan/menghitung transaksi tersimpan milik usaha dari sesi pengguna.
+
+Semua endpoint terautentikasi memakai sesi bearer pada header Authorization. Perlakukan sesi dan data Google sebagai rahasia: jangan menaruh nilainya di dokumentasi, log, URL, atau penyimpanan klien yang tidak disetujui. Catatan ini tidak menyertakan nilai credential, token, hash, maupun konfigurasi environment.

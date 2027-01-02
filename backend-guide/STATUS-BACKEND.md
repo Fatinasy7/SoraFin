@@ -1,23 +1,23 @@
 # Status Implementasi Backend CatatSuara
 
-**Tanggal audit:** 16 Desember 2026
+**Diperbarui:** 2 Januari 2027
 **Cakupan:** kondisi repository saat ini dibandingkan dengan backlog pada [tasks.md](./tasks.md) dan requirement pada [PRODUCT-REQUIREMENTS.md](../PRODUCT-REQUIREMENTS.md).
 
 ## Ringkasan
 
-Repository memiliki kerangka Laravel 13 dan halaman demo SoraFin. Backend MVP memiliki skema inti, intake teks/audio, STT Groq dengan fallback OpenAI, ekstraksi transaksi melalui LLM, serta alur draft dan konfirmasi. BE-02 backend kini menyediakan verifikasi Google OIDC, penerbitan bearer dengan hash sesi, sliding expiry 30 hari, consent `mvp-v1.0`, gerbang pemrosesan, dan logout perangkat saat ini/semua perangkat. Integrasi Frontend dan verifikasi Google live belum dilakukan. API ledger/dashboard dan laporan server juga belum diintegrasikan.
+Repository memiliki kerangka Laravel 13 dan halaman SoraFin. Backend MVP menyediakan skema inti, intake teks/audio, STT Groq dengan fallback OpenAI, ekstraksi transaksi melalui LLM, alur draft/konfirmasi, autentikasi dan consent BE-02, serta endpoint ledger/ringkasan dashboard BE-06. Integrasi Frontend bertahap Tahap 1–5 telah diimplementasikan pada Blade/JavaScript, termasuk pemisahan eksplisit data server dan demo. Uji Google OIDC live, integrasi API end-to-end, dan staging masih tertunda. Laporan server BE-07 belum tersedia.
 
-Halaman demo sudah memiliki interaksi sisi browser. Data transaksi berasal dari array JavaScript dan hanya hidup selama sesi halaman; pengenalan suara menggunakan Web Speech API browser, ekspor CSV dan dialog cetak juga dibuat di sisi klien. Hal-hal ini bukan bukti bahwa data dikirim atau disimpan oleh backend.
+Frontend berada di [welcome.blade.php](../resources/views/welcome.blade.php) dan [app.js](../resources/js/app.js). Klien API memegang bearer token hanya di memori; alur login Google, consent `mvp-v1.0`, intake teks/audio, kartu konfirmasi, ledger, dan ringkasan BE-06 telah disambungkan di UI. Data contoh tetap berada pada array demo yang terpisah; Web Speech API browser mengisi input teks, sedangkan audio dikirim melalui upload. CSV dan cetak masih diproses di sisi klien, dan laporan yang terlihat hanyalah pratinjau statis yang bukan laporan server atau hasil verifikasi SAK EMKM/KUR. Implementasi UI belum membuktikan keberhasilan integrasi runtime atau staging.
 
 ## Yang sudah tersedia
 
 | Area | Kondisi yang ditemukan |
 |---|---|
 | Baseline aplikasi | Laravel `^13.17`, PHP `^8.3`, Blade, Vite, dan Tailwind CSS tersedia. |
-| Route | Route `GET /`, tujuh route BE-02, dan empat route intake/konfirmasi tersedia. |
+| Route | `routes/api.php` memuat autentikasi/consent BE-02, intake/konfirmasi BE-03–05, serta ledger dan ringkasan dashboard BE-06; route halaman demo tersedia terpisah. |
 | Model dan skema dasar | Sembilan migration/model domain tersedia: `usaha`, `pengguna`, `persetujuan`, `sesi`, `pesan`, `transaksi`, `audit_log`, `preferensi_klasifikasi`, dan `laporan`. Scaffold `User` Laravel tetap terpisah/tidak dipakai oleh domain SoraFin. |
-| Demo UI | Halaman menampilkan dashboard, transaksi, input teks/suara, dan laporan demo. JavaScript mengelola transaksi dalam memori browser; aksi simpan, hapus, profil, dan pengaturan menyatakan hasilnya hanya untuk sesi demo. |
-| Pengujian | Suite mencakup halaman demo, intake, idempotensi, fallback STT, penghapusan audio, ekstraksi LLM, aksi konfirmasi, dan alur BE-02. Verifikasi terarah BE-05 terbaru: `TransactionConfirmationTest.php` 40 tes lulus, 224 assertion; angka full-suite sebelumnya 34/186 belum diverifikasi ulang setelah perubahan BE-05. |
+| Frontend | Integrasi UI bertahap BE-02–06 tersedia di Blade/JavaScript; data ledger/ringkasan server terpisah dari demo. Login Google live dan uji API end-to-end belum dilakukan. CSV/cetak tetap sisi klien, laporan server BE-07 belum tersedia. |
+| Pengujian | Suite mencakup halaman demo, intake, idempotensi, fallback STT, penghapusan audio, ekstraksi LLM, konfirmasi, BE-02, dan BE-06. Verifikasi terarah BE-05 yang tercatat: `TransactionConfirmationTest.php` 40 tes lulus, 224 assertion. Verifikasi BE-06 pada 2 Januari 2027: `TransactionLedgerTest.php` 21 tes lulus, 107 assertion. Full suite belum diverifikasi ulang setelah perubahan-perubahan terbaru. |
 
 Komponen Laravel bawaan tersebut dapat menjadi fondasi teknis, tetapi tidak berarti autentikasi produk, kepemilikan data, ataupun fitur pembukuan sudah selesai.
 
@@ -27,15 +27,15 @@ Komponen Laravel bawaan tersebut dapat menjadi fondasi teknis, tetapi tidak bera
 |---|---|---|
 | BE-00 — Baseline dan keputusan lintas tim | **Sebagian** | SRS SoraFin v4.0 (16 Desember 2026) final menetapkan Laravel 13 + Blade/Vite, PWA, batas audio 180 detik/25.000.000 byte desimal dan MIME WebM/MP4/AAC/OGG, Google OAuth/OIDC, sesi sliding 30 hari, serta consent `mvp-v1.0`. MVP_SoraFin masih draft untuk sign-off. Implementasi audio hanya menerima WebM/MP4 dan butuh validasi codec/browser; LLM Groq masih default sementara. |
 | BE-01 — Kontrak API dan model data | **Sebagian** | Sembilan tabel/model inti dan kontrak JSON ekstraksi awal tersedia. Draft route, request/response, idempotensi, status, dan error dicatat dalam [API-CONTRACT.md](./API-CONTRACT.md); signoff lintas tim dan keputusan TBD masih diperlukan. |
-| BE-02 — Autentikasi, sesi, dan consent | **Backend inti selesai; integrasi belum** | Credential ID token Google diverifikasi melalui JWKS, issuer, audience, dan claim wajib; akun baru membuat satu usaha/pemilik. Token acak dikembalikan pada login, hanya SHA-256 disimpan. Middleware menggeser expiry 30 hari pada aktivitas terautentikasi. Consent `mvp-v1.0` dapat dibaca/diterima/ditarik; input dan transaksi diblokir tanpa consent aktif. Logout satu/semua sesi tersedia. OTP email opsional/menyusul. Google client ID live, UI/credential exchange Frontend, dan uji deploy masih pending. |
+| BE-02 — Autentikasi, sesi, dan consent | **Backend selesai; integrasi UI diimplementasikan; verifikasi live tertunda** | Credential ID token Google diverifikasi melalui JWKS, issuer, audience, dan claim wajib; akun baru membuat satu usaha/pemilik. Token acak dikembalikan pada login, hanya SHA-256 disimpan. Middleware menggeser expiry 30 hari pada aktivitas terautentikasi. Consent `mvp-v1.0` dapat dibaca/diterima/ditarik; input dan transaksi diblokir tanpa consent aktif. Logout satu/semua sesi tersedia. UI Google Identity Services, onboarding, dan consent sudah disambungkan; Google client ID live, credential exchange langsung, dan uji deploy masih pending. |
 | BE-03 — Penerimaan teks/audio | **Sebagian; penerimaan dan validasi tersedia** | `POST /api/v1/input` menerima teks atau audio, membatasi ukuran dan MIME, serta memeriksa durasi dengan ffprobe. MIME yang diterima saat ini hanya `audio/webm` dan `audio/mp4`; pemeriksaan membaca MIME dan durasi, bukan codec aktual. Upload audio diproses sebagai file sementara dan dibersihkan, bukan disimpan sebagai audio persisten. Transcript tetap disimpan di `pesan`. |
 | BE-04 — STT dan ekstraksi draft | **Sebagian; pipeline dasar tersedia** | Jalur intake saat ini juga memanggil STT Groq dengan fallback OpenAI, lalu `TransactionExtractor` untuk membuat draft. Karena orchestration-nya berada di controller intake yang sama, implementasi BE-03 dan BE-04 masih bertumpang-tindih; batas backlog tidak berarti layanan terpisah sudah ada. Keputusan provider/biaya dan pengujian akurasi produk masih perlu ditutup. |
 | BE-05 — Konfirmasi dan ledger | **Sebagian** | Draft dapat diubah, disimpan, atau dibatalkan dengan audit log; koreksi klasifikasi memperbarui preferensi. Verifikasi terarah `TransactionConfirmationTest.php`: 40 tes lulus, 224 assertion. |
-| BE-06 — API ledger/dashboard | **Kontrak draft; implementasi belum dimulai** | Draf endpoint ledger dan ringkasan dashboard dicatat pada [API-CONTRACT.md](./API-CONTRACT.md); route dan agregasi berbasis data pengguna belum dibuat. |
+| BE-06 — API ledger/dashboard | **Backend dan integrasi UI diimplementasikan; E2E tertunda** | `GET /api/v1/transaksi` menyediakan filter tanggal/jenis/klasifikasi, pagination, dan urutan terbaru/terlama. `GET /api/v1/dashboard/ringkasan` mengagregasi transaksi tersimpan per klasifikasi dalam periode. Keduanya dibatasi ke usaha pengguna yang terautentikasi dan mensyaratkan sesi serta consent aktif. UI menampilkan ledger/ringkasan server terpisah dari array demo. Tes backend terarah lulus: 21 tes, 107 assertion; uji API end-to-end dari browser belum dilakukan. Kontrak masih perlu review/sign-off lintas tim. |
 | BE-07 — Laporan | **Belum dimulai** | Tidak ada generator laporan server; fitur demo hanya ekspor CSV dan membuka dialog cetak browser. |
-| BE-08 — Ekspor, penghapusan, privasi, retensi | **Belum dimulai** | Tidak ditemukan implementasi pengelolaan data akun atau kebijakan retensi aplikasi. |
-| BE-09 — Error, keamanan, observabilitas | **Belum dimulai** | Standar error dan observabilitas khusus API produk belum tersedia. |
-| BE-10 — Integrasi, performa, kesiapan pilot | **Belum dimulai** | Belum dapat diverifikasi sebelum alur backend inti tersedia. |
+| BE-08 — Ekspor, penghapusan, privasi, retensi | **Belum dimulai** | Ekspor data akun, penghapusan, dan kebijakan retensi aplikasi belum diimplementasikan. |
+| BE-09 — Error, keamanan, observabilitas | **Belum dimulai** | Standardisasi error dan observabilitas khusus API produk belum tersedia. |
+| BE-10 — Integrasi, performa, kesiapan pilot | **Belum diverifikasi** | Uji end-to-end/staging, termasuk integrasi Google live dan Frontend, masih perlu dilakukan. |
 | BE-11 — Entitlement/monetisasi | **Belum dimulai; bersyarat** | Menunggu keputusan apakah monetisasi masuk scope dan matriks paket disetujui. |
 
 Status di atas adalah hasil inspeksi repository, bukan klaim bahwa pekerjaan di luar repository tidak pernah dilakukan.
@@ -70,10 +70,10 @@ Dokumen pendukung dan pemilik keputusan belum tersedia di repository. Jangan men
 
 ## Urutan tindak lanjut
 
-1. Integrasikan Google Identity Services pada Frontend menggunakan credential exchange `POST /api/v1/auth/google`, lengkapi input nama/jenis usaha untuk akun baru, dan simpan bearer token dengan aman di sisi klien.
-2. Set `GOOGLE_CLIENT_ID` di environment deployment, lalu uji login Google live, consent, expiry, logout, dan error secara end-to-end.
-3. Review/sign off [API-CONTRACT.md](./API-CONTRACT.md) bersama Frontend dan Product; pertahankan catatan perbedaan status SRS final vs MVP draft serta daftar MIME.
-4. Lanjutkan BE-06 sampai BE-10 sesuai dependensi di [tasks.md](./tasks.md), dengan tes pada setiap perilaku yang dibangun.
+1. Verifikasi integrasi Frontend Tahap 1–5 secara end-to-end dengan API, termasuk state loading/error, pembedaan data demo/server, dan konfirmasi bahwa hanya transaksi server tersimpan yang masuk ledger.
+2. Konfigurasikan Google client ID pada environment deployment, lalu uji Google OIDC live, consent, expiry, logout, dan error secara end-to-end.
+3. Review/sign off [API-CONTRACT.md](./API-CONTRACT.md) bersama Frontend dan Product; pertahankan catatan perbedaan status SRS final vs MVP draft serta batas MIME audio.
+4. Lanjutkan BE-07 sampai BE-10 sesuai dependensi di [tasks.md](./tasks.md), dengan tes pada setiap perilaku yang dibangun.
 5. Ukur target akurasi, durasi laporan, dan kesiapan pilot dengan dataset serta kondisi uji yang disetujui; jangan mengklaim target tercapai tanpa hasil ukur.
 
 ## BE-02 yang sudah diimplementasikan
@@ -99,8 +99,10 @@ Schema/model yang sudah ada mendukung alur ini; tidak ada migration/model yang d
 
 ## Verifikasi
 
-- `php artisan route:list --except-vendor --no-ansi`: 12 route aplikasi, termasuk route autentikasi, consent, dan transaksi.
+- `routes/api.php` memuat endpoint autentikasi, consent, intake, konfirmasi, ledger, dan ringkasan dashboard.
 - Verifikasi BE-05 terarah setelah perubahan test: `TransactionConfirmationTest.php` — 40 tes lulus, 224 assertion; Pint dan `git diff --check` lulus. Full suite belum dijalankan ulang; hasil full-suite yang sebelumnya tercatat adalah 34 tes dan 186 assertion.
+- Verifikasi BE-06 terarah pada 2 Januari 2027: `php artisan test --compact tests/Feature/TransactionLedgerTest.php` — 21 tes lulus, 107 assertion.
+- Verifikasi Frontend Tahap 1–5: `npm run build` lulus; `git diff --check` bersih; pemeriksaan selector statis Blade/JavaScript tidak menemukan ID yang hilang atau duplikat. Uji Google OIDC live, panggilan API dari browser, dan staging belum dijalankan.
 - `vendor/bin/pint --test` pada file PHP terkait: lulus.
 - `composer audit --locked`: tidak menemukan advisory setelah pembaruan terarah 41 package di `composer.lock`, tanpa install atau penghapusan package. Versi penting yang diperbarui mencakup Laravel 13.48.0, Symfony 7.4.27, Guzzle 8.8.0, CommonMark 2.10.13, Carbon 3.15.2, phpdotenv 5.8.1, `laravel/mcp` 1.4.0, dan Pint 1.33.0. `firebase/php-jwt` v7.0.0 tetap dipertahankan.
 - `composer validate`: valid dengan peringatan. `composer validate --strict` keluar dengan status non-zero karena constraint persis `"firebase/php-jwt": "7.0"` tidak disarankan untuk package yang mengikuti semantic versioning; constraint tidak diubah.
