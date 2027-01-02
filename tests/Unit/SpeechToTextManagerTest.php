@@ -41,6 +41,50 @@ class SpeechToTextManagerTest extends TestCase
         Http::assertSent(fn (Request $request): bool => $request->url() === $openAiUrl);
     }
 
+    public function test_successful_primary_transcription_deletes_the_temporary_file(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'sorafin-stt-');
+        file_put_contents($path, 'synthetic audio content');
+
+        $primary = new class implements SpeechToTextProviderInterface
+        {
+            public function providerName(): string
+            {
+                return 'groq';
+            }
+
+            public function transcribe(string $absoluteAudioPath, string $mimeType, string $language = 'id'): SttResult
+            {
+                return new SttResult('transkrip sintetis', 'groq', 'whisper-test');
+            }
+        };
+        $fallback = new class implements SpeechToTextProviderInterface
+        {
+            public function providerName(): string
+            {
+                return 'openai';
+            }
+
+            public function transcribe(string $absoluteAudioPath, string $mimeType, string $language = 'id'): SttResult
+            {
+                throw new RuntimeException('Fallback should not run.');
+            }
+        };
+
+        try {
+            $result = (new SpeechToTextManager($primary, $fallback))
+                ->transcribeAndCleanup($path, 'audio/webm', 10, 'synthetic-client-id');
+
+            $this->assertSame('transkrip sintetis', $result->transcript);
+            $this->assertFalse($result->usedFallback);
+            $this->assertFileDoesNotExist($path);
+        } finally {
+            if (is_file($path)) {
+                unlink($path);
+            }
+        }
+    }
+
     public function test_retryable_primary_failure_uses_fallback_and_deletes_audio(): void
     {
         $path = tempnam(sys_get_temp_dir(), 'sorafin-stt-');
@@ -78,6 +122,47 @@ class SpeechToTextManagerTest extends TestCase
         $this->assertSame('openai', $result->provider);
         $this->assertTrue($result->usedFallback);
         $this->assertFileDoesNotExist($path);
+    }
+
+    public function test_fallback_failure_still_deletes_the_temporary_file(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'sorafin-stt-');
+        file_put_contents($path, 'synthetic audio content');
+
+        $primary = new class implements SpeechToTextProviderInterface
+        {
+            public function providerName(): string
+            {
+                return 'groq';
+            }
+
+            public function transcribe(string $absoluteAudioPath, string $mimeType, string $language = 'id'): SttResult
+            {
+                throw new SttProviderException('groq', 429, 'Synthetic rate limit.');
+            }
+        };
+        $fallback = new class implements SpeechToTextProviderInterface
+        {
+            public function providerName(): string
+            {
+                return 'openai';
+            }
+
+            public function transcribe(string $absoluteAudioPath, string $mimeType, string $language = 'id'): SttResult
+            {
+                throw new SttProviderException('openai', 503, 'Synthetic provider failure.');
+            }
+        };
+
+        try {
+            (new SpeechToTextManager($primary, $fallback))
+                ->transcribeAndCleanup($path, 'audio/webm', 10, 'synthetic-client-id');
+            $this->fail('Expected the fallback provider exception.');
+        } catch (SttProviderException $exception) {
+            $this->assertSame('openai', $exception->provider);
+        } finally {
+            $this->assertFileDoesNotExist($path);
+        }
     }
 
     public function test_non_retryable_primary_failure_does_not_use_fallback_and_deletes_audio(): void

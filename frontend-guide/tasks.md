@@ -4,13 +4,30 @@ Dokumen tunggal ini merangkum kondisi Frontend, urutan backlog, keputusan yang m
 
 ## Status proyek saat ini
 
-- Baseline resmi: Laravel 13, PHP 8.3+, Blade, Vite, Tailwind CSS 4, Web/PWA mobile-first. Jangan downgrade Laravel atau migrasi ke Vue/React.
-- `routes/web.php` hanya merender halaman `welcome`; `resources/views/welcome.blade.php` berisi prototipe beranda, transaksi, laporan, pengaturan, dan modal.
-- Prototipe di `resources/js/app.js` memakai transaksi contoh dalam memori browser. Navigasi, filter demo, input/edit transaksi lokal, pengenalan ucapan browser, ekspor CSV contoh, dan cetak browser dapat berinteraksi, tetapi bukan alur produksi atau penyimpanan server.
-- `routes/api.php` menyediakan endpoint intake dan konfirmasi, tetapi frontend yang diaudit belum memanggilnya. Belum ditemukan `MediaRecorder`, `id_klien`, manifest PWA, atau service worker.
-- Beberapa label/konten layar masih mengklaim sinkronisasi atau menampilkan laporan SAK EMKM/KUR dan saldo kas. Perlakukan itu sebagai placeholder dan selaraskan dengan batas MVP sebelum rilis.
+- Repo menggunakan Laravel 13, Blade, Vite, dan Tailwind CSS 4. [welcome.blade.php](../resources/views/welcome.blade.php) dan [app.js](../resources/js/app.js) mengandung demo UI serta integrasi Frontend bertahap untuk autentikasi/consent, intake/konfirmasi, ledger, dan ringkasan BE-06.
+- Integrasi Frontend Tahap 1–5 telah diimplementasikan: klien API dengan bearer token hanya di memori, penanganan `401`/`consent_required`, `id_klien` dan retry; Google Identity Services, onboarding akun baru, serta consent `mvp-v1.0`; intake teks/audio dan kartu koreksi draft; ledger dan ringkasan server dengan pemisahan eksplisit dari data demo; serta penegasan bahwa CSV/cetak masih sisi klien dan laporan adalah pratinjau demo.
+- Array transaksi demo tetap tersimpan hanya dalam memori halaman dan tidak dicampur dengan hasil API. Pengenalan suara Web Speech browser mengisi input teks; unggahan audio dikirim terpisah sebagai berkas audio. Hanya respons API konfirmasi yang menandai transaksi sebagai tersimpan di server.
+- Build frontend berhasil (`npm run build`) dan `git diff --check` bersih. Pemeriksaan selector Blade/JavaScript juga tidak menemukan ID statis yang hilang atau duplikat. Uji Google OIDC live, integrasi API end-to-end, dan staging masih tertunda; hasil build bukan bukti koneksi API atau kesiapan rilis.
+- Vue dan PWA belum diimplementasikan. Jangan menambah framework atau melakukan migrasi dari Blade tanpa keputusan arsitektur yang disetujui.
 - [DOKUMENTASI-UI-UX.md](../DOKUMENTASI-UI-UX.md) adalah referensi layar/interaksi, tetapi contoh atau demo di dokumen bukan bukti bahwa UI telah terhubung ke API atau menyimpan data sungguhan.
-- Status berikut adalah audit kode frontend, bukan bukti atribusi pekerjaan ke individu atau bukti uji lintas perangkat.
+- Panduan ini tidak membuktikan fitur atau target produk telah selesai.
+
+### Cakupan integrasi Frontend Tahap 1–5
+
+1. **Fondasi API:** request terpusat memakai bearer token dalam memori, pembersihan sesi pada `401`, arahan consent pada `consent_required`, dan ID unik untuk operasi intake dengan retry terbatas memakai payload/ID yang sama.
+2. **Login dan consent:** credential Google Identity Services dikirim ke API; akun baru mengisi nama dan jenis usaha. Versi/teks consent dimuat dari API, checkbox tidak dicentang otomatis, dan akun lama tanpa consent aktif dapat menyetujuinya setelah login.
+3. **Intake dan konfirmasi:** teks serta upload WebM/MP4 memakai endpoint intake. Draft ditinjau dan dikoreksi melalui Kartu Konfirmasi Visual; `jumlah` dan `satuan` merupakan field terpisah. Simpan/batal memanggil endpoint konfirmasi.
+4. **Ledger dan dashboard:** endpoint BE-06 menyediakan ledger terfilter dengan pagination dan urutan, serta ringkasan periode terpisah untuk usaha/pribadi. Array demo tidak digabung dengan data server.
+5. **Laporan dan ekspor:** CSV demo dibuat di browser; cetak memakai dialog cetak browser. Laporan yang terlihat masih angka contoh statis, bukan laporan server atau laporan SAK EMKM/KUR yang terverifikasi.
+
+Status di atas menandai implementasi UI, bukan verifikasi runtime terhadap API. Google client ID/environment, login live, alur API end-to-end (termasuk sesi/consent/intake/konfirmasi/ledger), dan staging perlu diuji sebelum integrasi dinyatakan terverifikasi.
+
+## Frontend Handoff (Fito)
+
+- **PIC:** Fitozulhian Jabatami (NPM 20241320074). Daftar kerja terurut, selector aktif, status implementasi, dan acceptance checks ada di [TODO_FITO.md](../TODO_FITO.md).
+- Tahap 1–5 telah diimplementasikan pada `resources/js/app.js` dan `resources/views/welcome.blade.php`; smoke test browser dan integrasi live masih perlu dilakukan.
+- Ketergantungan Backend berikutnya: endpoint ambil/simpan profil usaha (`nama_usaha`, `jenis_usaha`), profil pada respons login dan endpoint `GET /me`, serta orkestrasi penghapusan akun BR-05 di atas [migration FK RESTRICT](../database/migrations/2027_01_02_063624_restrict_transaction_and_audit_foreign_keys.php). Migration mempertahankan FK `BIGINT UNSIGNED` dengan aksi hapus `RESTRICT`/`NO ACTION`.
+- Pisahkan commit Frontend dari migration C-03 dan konfigurasi staging supaya review serta rollback tetap terarah. Kontrak profil, bentuk draft/error, konflik versi/idempotensi, dan penghapusan BR-05 harus dikonfirmasi sebelum adapter Frontend dianggap final.
 
 ## Cara mulai mengerjakan
 

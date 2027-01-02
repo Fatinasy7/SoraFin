@@ -1,10 +1,26 @@
 <?php
 
 use App\Http\Middleware\AuthenticatePenggunaSession;
+use App\Http\Middleware\RequireActiveConsent;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+
+$trustedProxySetting = $_SERVER['TRUSTED_PROXIES']
+    ?? $_ENV['TRUSTED_PROXIES']
+    ?? getenv('TRUSTED_PROXIES');
+$trustedProxySetting = is_string($trustedProxySetting) ? $trustedProxySetting : '';
+$trustedProxies = array_values(array_filter(
+    array_map('trim', explode(',', $trustedProxySetting)),
+    static fn (string $proxy): bool => $proxy !== '',
+));
+
+foreach ($trustedProxies as $proxy) {
+    if (str_contains($proxy, '*')) {
+        throw new \InvalidArgumentException('TRUSTED_PROXIES must contain explicit IP addresses or CIDR ranges; wildcards are not allowed.');
+    }
+}
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -13,9 +29,18 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
-    ->withMiddleware(function (Middleware $middleware): void {
+    ->withMiddleware(function (Middleware $middleware) use ($trustedProxies): void {
+        $middleware->trustProxies(
+            at: $trustedProxies,
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_HOST
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO,
+        );
+
         $middleware->alias([
             'pengguna.session' => AuthenticatePenggunaSession::class,
+            'pengguna.consent' => RequireActiveConsent::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
