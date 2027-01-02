@@ -4,66 +4,73 @@ Dokumen tunggal ini merangkum kondisi Frontend, urutan backlog, keputusan yang m
 
 ## Status proyek saat ini
 
-- Repo masih berupa kerangka Laravel 13: Blade, Vite, dan Tailwind CSS 4. Halaman yang tersedia adalah welcome; Vue, PWA, autentikasi produk, dan integrasi API belum tersedia.
-- Pitch deck menargetkan PWA Vue.js/Tailwind dan Web Audio API. Jangan menambah framework atau melakukan migrasi dari Blade tanpa keputusan arsitektur yang disetujui.
+- Baseline resmi: Laravel 13, PHP 8.3+, Blade, Vite, Tailwind CSS 4, Web/PWA mobile-first. Jangan downgrade Laravel atau migrasi ke Vue/React.
+- `routes/web.php` hanya merender halaman `welcome`; `resources/views/welcome.blade.php` berisi prototipe beranda, transaksi, laporan, pengaturan, dan modal.
+- Prototipe di `resources/js/app.js` memakai transaksi contoh dalam memori browser. Navigasi, filter demo, input/edit transaksi lokal, pengenalan ucapan browser, ekspor CSV contoh, dan cetak browser dapat berinteraksi, tetapi bukan alur produksi atau penyimpanan server.
+- `routes/api.php` menyediakan endpoint intake dan konfirmasi, tetapi frontend yang diaudit belum memanggilnya. Belum ditemukan `MediaRecorder`, `id_klien`, manifest PWA, atau service worker.
+- Beberapa label/konten layar masih mengklaim sinkronisasi atau menampilkan laporan SAK EMKM/KUR dan saldo kas. Perlakukan itu sebagai placeholder dan selaraskan dengan batas MVP sebelum rilis.
 - [DOKUMENTASI-UI-UX.md](../DOKUMENTASI-UI-UX.md) adalah referensi layar/interaksi, tetapi contoh atau demo di dokumen bukan bukti bahwa UI telah terhubung ke API atau menyimpan data sungguhan.
-- Panduan ini tidak membuktikan fitur atau target produk telah selesai.
+- Status berikut adalah audit kode frontend, bukan bukti atribusi pekerjaan ke individu atau bukti uji lintas perangkat.
 
 ## Cara mulai mengerjakan
 
-1. Baca [PRODUCT-REQUIREMENTS.md](../PRODUCT-REQUIREMENTS.md) dan pilih satu ID `FE-xx` di backlog berikut.
+1. Baca [PRODUCT-REQUIREMENTS.md](../PRODUCT-REQUIREMENTS.md) dan pilih satu ID `FT-xx` di backlog berikut.
 2. Pastikan dependensi task selesai dan desain/API yang dibutuhkan sudah disepakati. Jangan menebak endpoint, field, error, auth, atau state async.
-3. Periksa file yang ada, `package.json`/lockfile, dan pola komponen sebelum coding. Ikuti stack aktual kecuali keputusan migrasi sudah disetujui.
+3. Periksa file yang ada, `package.json`/lockfile, dan pola komponen sebelum coding. Ikuti stack resmi; jangan migrasi framework tanpa persetujuan eksplisit.
 4. Implementasikan satu scope kecil; buat tes interaksi yang relevan dan uji tampilan responsive, keyboard, serta state loading/error/empty.
 5. Tinjau diff, jalankan tes/build yang relevan, dan catat hasil nyata. Perbarui dokumentasi yang terdampak bersama perubahan.
 
 ## Backlog Frontend
 
-Ringkasan ini memudahkan memilih pekerjaan; detail acceptance criteria tetap merujuk ke PRODUCT REQUIREMENTS dan keputusan desain/API yang disetujui. Status task harus dikonfirmasi sebelum mulai.
+Status di bawah mencatat apa yang ditemukan pada kode, bukan menyamakan prototipe dengan fitur produksi. Kriteria produk tetap mengikuti acuan resmi dan kontrak API yang disepakati.
 
-| ID | Pekerjaan | Prasyarat utama |
-|---|---|---|
-| FE-00 | Sepakati baseline UI, desain, API, perangkat sasaran, dan keputusan framework | Tidak ada; koordinasikan dengan BE-00/BE-01 |
-| FE-01 | Bangun shell aplikasi mobile-first dan navigasi | FE-00 |
-| FE-02 | Buat onboarding, login/logout, dan consent bila masuk scope | FE-00, BE-01–02 |
-| FE-03 | Buat input teks dan perekaman suara browser | FE-00–01, BE-01, BE-03 |
-| FE-04 | Tampilkan status pemrosesan sampai draft transaksi siap | FE-03, BE-01, BE-03–04 |
-| FE-05 | Buat kartu koreksi dan konfirmasi transaksi | FE-04, BE-01, BE-04–05 |
-| FE-06 | Hubungkan daftar transaksi, ledger, dan dashboard | FE-01, FE-05, BE-01–02, BE-05–06 |
-| FE-07 | Buat tampilan dan unduhan laporan | FE-06, BE-06–07 |
-| FE-08 | Buat pengaturan consent, ekspor, dan hapus data bila masuk scope | FE-02, BE-02, BE-08 |
-| FE-09 | Lengkapi loading/error, aksesibilitas, dan fallback | FE-02–08, BE-09 |
-| FE-10 | Uji alur end-to-end, PWA, perangkat, dan kesiapan pilot | FE-01–09, BE-02–09 |
-| FE-11 | Tampilkan entitlement/paket bila monetisasi disetujui | FE-00, FE-06–07, BE-11 |
+| ID | Pekerjaan | Status kode saat audit | Prasyarat / hasil berikutnya |
+|---|---|---|---|
+| FT-01 | Baseline UI, stack, dan identitas merek | **Selesai** sebagai baseline Blade/Vite/Tailwind CSS 4. | Pertahankan stack resmi; jangan migrasi framework. |
+| FT-02 | Shell aplikasi mobile-first | **Prototipe ada**: beberapa layar dan navigasi; CSS memiliki breakpoint responsive. Uji Chrome Android/Safari iOS belum terbukti. | Validasi layar, navigasi, dan viewport sasaran. |
+| FT-03 | Onboarding, login, dan consent | **Belum ada sebagai alur produk**. Modal profil demo bukan autentikasi atau persetujuan pemrosesan data. | Selaraskan metode auth, sesi, teks/versi consent, dan API dengan Backend/Product. |
+| FT-04 | Input teks dan perekaman suara | **Prototipe sebagian**: input lokal dan Web Speech Recognition browser. Belum ada rekaman/upload `MediaRecorder`, batas audio, atau `id_klien`. | Implementasikan input sesuai kontrak; minta izin setelah tindakan pengguna dan sediakan fallback teks. |
+| FT-05 | Status pemrosesan dan transisi draft | **Belum ada** state dari server untuk Menunggu Konfirmasi, Tersimpan, Dibatalkan, atau Kedaluwarsa. | Tampilkan status server secara eksplisit; jangan tampilkan Tersimpan sebelum respons server. |
+| FT-06 | Kartu konfirmasi dan koreksi | **Prototipe lokal ada**: modal dapat membuat/mengubah data demo. Belum terhubung ke endpoint update/simpan/batal. | Hubungkan draft, koreksi, simpan, dan batal; tangani retry/idempotensi. |
+| FT-07 | Ledger dan dashboard | **Demo data statis**; tidak membaca transaksi akun dari API. | Hubungkan data server; hanya Tersimpan masuk ledger dan hanya klasifikasi usaha masuk laporan usaha. Filter/porsi usaha-pribadi lanjutan tetap Fase 2. |
+| FT-08 | Laporan bulanan | **Demo cetak browser**; belum ada PDF server. Konten SAK EMKM/KUR dan saldo kas yang terlihat bukan cakupan MVP. | Buat laporan Arus Kas & Laba-Rugi bulanan sesuai definisi resmi dan disclaimer yang ditentukan. |
+| FT-09 | Privasi, ekspor, hapus akun, bantuan | **Kontrol demo saja**: CSV dari array lokal dan hapus data contoh. Ekspor/hapus akun server belum ada. | Hubungkan ke endpoint yang disetujui dan tampilkan hasil aktual. |
+| FT-10 | Aksesibilitas, Bahasa Indonesia, privasi klien | **Sebagian fondasi UI ada** (mis. fokus terlihat); audit dan hasil pengujian belum ada. | Uji keyboard, label, kontras, target sentuh, error, serta kebersihan data sensitif. |
+| FT-11 | PWA dan uji perangkat | **Belum ada** manifest/service worker. Web Push bukan MVP. | Implementasikan installability PWA dan uji alur inti di perangkat sasaran; jangan menambah Web Push. |
+| FT-12 | Paket/monetisasi dan fitur lanjutan | **Belum ada; bersyarat** pada keputusan produk dan API. | Jangan mulai sebelum diminta dan matriks paket disetujui. |
 
-Target MVP pitch deck: input suara/STT, kartu konfirmasi, klasifikasi usaha/pribadi, dashboard dan PDF laba-rugi. OCR nota, akun karyawan/multi-user, STT dialek daerah, dan WhatsApp sebagai kanal input utama ditunda.
+### Langkah kerja berikutnya
 
-## Keputusan yang perlu dikonfirmasi
+1. **Penyelarasan kontrak (prasyarat lintas tim):** cocokkan route intake/konfirmasi yang tersedia dengan skema request/response, autentikasi, consent, error/retry, dan status transaksi. Jangan menebak field atau menganggap route tersedia berarti kontrak sudah lengkap.
+2. **Alur inti FT-04 → FT-05 → FT-06:** kirim input teks/audio dengan `id_klien` unik, tampilkan hasil sebagai draft beserta status, lalu izinkan koreksi/simpan/batal. Simpan hanya setelah konfirmasi server.
+3. **FT-07 → FT-08:** setelah alur transaksi dan API siap, hubungkan ledger/dashboard lalu laporan bulanan berdasarkan transaksi yang memenuhi aturan MVP.
+4. Lanjutkan FT-03/FT-09 untuk rilis bersama Backend, lalu FT-10/FT-11 untuk aksesibilitas, PWA, dan uji perangkat. FT-12 tetap ditunda sampai ada persetujuan.
 
-- Keputusan framework: tetap Blade/Vite atau migrasi/coexistence dengan Vue.js; persetujuan harus mencakup integrasi dengan Laravel.
-- Desain/Figma final, design tokens, halaman dan state yang disetujui.
-- API contract dan contoh status sukses/error/loading, auth, upload, serta perilaku retry.
-- Browser/perangkat yang didukung, format/codec audio, dan fallback ketika mikrofon tidak didukung/diizinkan.
-- SRS lama menyebut durasi 60 detik, sementara pitch deck menargetkan 3 menit. Selaraskan SRS dan kontrak sebelum menerapkan batas sebagai ketentuan final.
-- Strategi PWA/offline/cache untuk memastikan data akun, transaksi, token, dan audio privat tidak tersimpan tanpa persetujuan keamanan.
-- Copy consent, matriks paket, harga, dan pembayaran bila monetisasi masuk scope.
+## Acuan resmi dan detail integrasi yang perlu dikonfirmasi
+
+- Stack dan kanal sudah ditetapkan pada acuan proyek: Laravel 13 + Blade/Vite/Tailwind CSS 4, Web/PWA mobile-first.
+- Batas input resmi: audio maksimum 180 detik dan 25.000.000 byte; format `audio/webm` (Opus), `audio/mp4`, `audio/aac`, dan `audio/ogg`; setiap pengiriman membawa `id_klien` unik.
+- Status transaksi resmi: Menunggu Konfirmasi, Tersimpan, Dibatalkan, dan Kedaluwarsa (24 jam). Hanya Tersimpan masuk ledger/laporan; hanya klasifikasi usaha masuk laporan usaha bulanan.
+- Laporan MVP: Arus Kas & Laba-Rugi bulanan sederhana dengan Kas Masuk, Kas Keluar, Selisih Kas Bulan Ini, Laba Bersih Sederhana, dan disclaimer *"Disusun dari catatan pengguna, bukan laporan yang diaudit."* Jangan gunakan label "Saldo kas".
+- Sebelum integrasi, tetap sepakati detail yang belum tercermin di kode: schema API dan kode error, mekanisme auth/sesi, teks/versi consent, validasi mime/codec upload, serta perilaku retry.
+- Tentukan strategi PWA/cache/offline dan retensi data privat sebelum menyimpan data akun, transaksi, token, atau audio di perangkat.
+- Monetisasi hanya dibahas jika scope berubah dan ada persetujuan eksplisit.
 
 Tandai keputusan yang belum tersedia sebagai **`[MENUNGGU FILE PENDUKUNG: nama/jenis keputusan atau spesifikasi]`**. Jangan mengubah kontrak API, aturan bisnis, atau dependency berdasarkan asumsi.
 
-## Target produk yang belum terbukti
+## Batas scope MVP
 
-- Perekaman audio hingga 3 menit.
-- Koreksi angka/kategori dengan satu sentuhan sesuai definisi dan metode uji usability.
-- Akurasi klasifikasi `>85%` pada dataset uji yang disepakati.
-- PDF siap diunduh dalam `<30 detik` pada kondisi uji yang dicatat.
-- Pilot 20–30 UMKM selama 4 minggu.
+Jangan membangun dulu sebelum diminta: rekap SAK EMKM/KUR, Web Push, filter lanjutan/porsi usaha vs pribadi di dashboard, WhatsApp, OCR nota, multi-pengguna/karyawan, dan bahasa daerah. Fitur-fitur tersebut berada di fase berikutnya atau ditunda.
 
-Itu semua target, bukan hasil yang sudah dicapai. Catat browser/perangkat, kondisi uji, dan hasil sebelum menyatakan target terpenuhi. Jangan menjanjikan waktu pemrosesan STT yang belum ditetapkan.
+Status kode dan hasil uji tidak membuktikan target produk. Catat browser/perangkat, kondisi uji, dan hasil sebelum menyatakan kriteria terukur terpenuhi.
 
 ## Aturan implementasi
 
-- Minta izin mikrofon setelah tindakan pengguna; tampilkan indikator perekaman, durasi, batal, dan kondisi gagal. Sediakan input teks/fallback.
-- Tampilkan hasil STT/AI sebagai draft untuk ditinjau. Jangan menganggap transaksi tersimpan sebelum konfirmasi dari pengguna dan respons Backend.
+- Terapkan batas audio resmi 180 detik/25.000.000 byte dan format yang ditentukan; minta izin mikrofon setelah tindakan pengguna. Tampilkan indikator perekaman, durasi, batal, dan kondisi gagal. Sediakan input teks/fallback.
+- Buat `id_klien` unik untuk setiap pengiriman agar retry tidak membuat transaksi ganda.
+- Tampilkan hasil STT/AI sebagai draft untuk ditinjau. Jangan menganggap transaksi tersimpan sebelum konfirmasi pengguna dan respons Backend.
+- Hanya transaksi Tersimpan masuk ledger dan laporan; laporan usaha bulanan hanya menghitung transaksi berklasifikasi usaha.
+- Jangan menampilkan data demo, sinkronisasi, status tersimpan, atau hasil laporan seolah-olah data produksi.
 - Ikuti kontrak API yang disetujui. Jangan membuat data demo/mock tampak sebagai data produksi atau status pembayaran sukses palsu.
 - Jangan menaruh token, transcript/audio nyata, nominal, atau data pribadi di console, URL, analytics, cache, storage lokal, fixture, screenshot, atau prompt AI.
 - Jangan menyimpan data privat/offline kecuali strategi keamanan dan retensinya disetujui.
