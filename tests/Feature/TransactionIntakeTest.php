@@ -119,10 +119,37 @@ class TransactionIntakeTest extends TestCase
 
         $second = $this->withToken($this->token)->postJson('/api/v1/input', [
             'id_klien' => 'client-text-001',
-            'text' => 'Isi berbeda pada retry',
+            'text' => 'Penjualan sayur Rp 25.000',
         ]);
         $second->assertOk()
             ->assertJsonPath('pesan.transkrip', 'Penjualan sayur Rp 25.000');
+
+        $this->assertDatabaseCount('pesan', 1);
+        $this->assertDatabaseCount('transaksi', 1);
+        Http::assertSentCount(1);
+    }
+
+    public function test_reusing_client_id_with_a_different_payload_returns_409(): void
+    {
+        $this->authenticatePengguna();
+        Http::preventStrayRequests();
+        $this->fakeSuccessfulLlm();
+
+        $this->withToken($this->token)
+            ->postJson('/api/v1/input', [
+                'id_klien' => 'client-conflict-001',
+                'text' => 'Penjualan sayur Rp 25.000',
+            ])
+            ->assertCreated();
+
+        $this->withToken($this->token)
+            ->postJson('/api/v1/input', [
+                'id_klien' => 'client-conflict-001',
+                'text' => 'Penjualan kopi Rp 12.000',
+            ])
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'id_klien_conflict')
+            ->assertJsonPath('message', 'ID klien ini sudah digunakan untuk payload yang berbeda.');
 
         $this->assertDatabaseCount('pesan', 1);
         $this->assertDatabaseCount('transaksi', 1);

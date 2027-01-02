@@ -18,12 +18,25 @@ class TransactionConfirmationController extends Controller
     {
         $pengguna = $this->currentPengguna($request);
         $changes = $request->validated();
+        $expectedVersion = $changes['versi'] ?? null;
+        unset($changes['versi']);
 
-        return DB::transaction(function () use ($transaksi, $pengguna, $changes): JsonResponse {
+        return DB::transaction(function () use ($transaksi, $pengguna, $changes, $expectedVersion): JsonResponse {
             $transaction = Transaksi::query()->lockForUpdate()->findOrFail($transaksi->getKey());
 
             if ($error = $this->checkEditable($transaction, $pengguna)) {
                 return $error;
+            }
+
+            if ($expectedVersion !== null && $transaction->versi !== $expectedVersion) {
+                return response()->json([
+                    'code' => 'version_conflict',
+                    'message' => 'Draft telah berubah. Muat ulang data sebelum mengirim koreksi.',
+                    'details' => [
+                        'versi_diminta' => $expectedVersion,
+                        'versi_terkini' => $transaction->versi,
+                    ],
+                ], 409);
             }
 
             $oldValues = [];
@@ -102,7 +115,9 @@ class TransactionConfirmationController extends Controller
 
             if ($missing !== []) {
                 return response()->json([
+                    'code' => 'validation_failed',
                     'message' => 'Lengkapi semua field transaksi sebelum menyimpan.',
+                    'errors' => array_fill_keys($missing, ['Field wajib dilengkapi.']),
                     'missing_fields' => $missing,
                 ], 422);
             }
@@ -161,7 +176,10 @@ class TransactionConfirmationController extends Controller
         );
 
         if ($transaction->status !== 'Menunggu Konfirmasi') {
-            return response()->json(['message' => 'Transaksi tidak lagi menunggu konfirmasi.'], 409);
+            return response()->json([
+                'code' => 'transaction_state_conflict',
+                'message' => 'Transaksi tidak lagi menunggu konfirmasi.',
+            ], 409);
         }
 
         if ($transaction->kedaluwarsa_pada !== null && $transaction->kedaluwarsa_pada->isPast()) {
@@ -174,7 +192,10 @@ class TransactionConfirmationController extends Controller
                 'versi' => $transaction->versi,
             ]);
 
-            return response()->json(['message' => 'Masa konfirmasi transaksi telah berakhir.'], 409);
+            return response()->json([
+                'code' => 'draft_expired',
+                'message' => 'Masa konfirmasi transaksi telah berakhir.',
+            ], 409);
         }
 
         return null;

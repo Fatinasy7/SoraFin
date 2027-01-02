@@ -32,6 +32,18 @@ class TransactionIntakeController extends Controller
         $audioPath = $audio?->getRealPath();
 
         try {
+            $requestHash = $this->requestHash($request, $audioPath);
+
+            if ($requestHash === null) {
+                return response()->json([
+                    'code' => 'validation_failed',
+                    'message' => 'Berkas audio tidak dapat diproses.',
+                    'errors' => [
+                        'audio' => ['Berkas audio tidak dapat diproses.'],
+                    ],
+                ], 422);
+            }
+
             $existing = Pesan::query()
                 ->with('transaksi')
                 ->where('id_pengguna', $pengguna->id_pengguna)
@@ -39,14 +51,20 @@ class TransactionIntakeController extends Controller
                 ->first();
 
             if ($existing !== null) {
-                return $this->messageResponse($existing, 200);
+                return $this->replayResponse($existing, $requestHash);
             }
 
             if ($audio !== null) {
                 $mimeType = $audio->getMimeType();
 
                 if (! \is_string($audioPath) || ! \is_string($mimeType)) {
-                    return response()->json(['message' => 'Berkas audio tidak dapat diproses.'], 422);
+                    return response()->json([
+                        'code' => 'validation_failed',
+                        'message' => 'Berkas audio tidak dapat diproses.',
+                        'errors' => [
+                            'audio' => ['Berkas audio tidak dapat diproses.'],
+                        ],
+                    ], 422);
                 }
 
                 $transcript = $stt->transcribeAndCleanup(
@@ -71,10 +89,11 @@ class TransactionIntakeController extends Controller
             );
 
             try {
-                $message = DB::transaction(function () use ($pengguna, $request, $source, $type, $transcript, $extraction): Pesan {
+                $message = DB::transaction(function () use ($pengguna, $request, $requestHash, $source, $type, $transcript, $extraction): Pesan {
                     $message = Pesan::query()->create([
                         'id_pengguna' => $pengguna->id_pengguna,
                         'id_klien' => $request->validated('id_klien'),
+                        'request_hash' => $requestHash,
                         'sumber' => $source,
                         'tipe' => $type,
                         'isi_teks_transkrip' => $transcript,
@@ -110,7 +129,7 @@ class TransactionIntakeController extends Controller
                     throw $exception;
                 }
 
-                return $this->messageResponse($message, 200);
+                return $this->replayResponse($message, $requestHash);
             }
 
             return $this->messageResponse($message, 201);
@@ -162,5 +181,40 @@ class TransactionIntakeController extends Controller
             'ekstraksi_schema' => TransactionExtractionSchema::jsonSchema(),
             'transkripsi_dilakukan' => $message->tipe === 'audio',
         ], $status);
+    }
+
+    private function replayResponse(Pesan $message, string $requestHash): JsonResponse
+    {
+        $storedHash = $message->request_hash;
+
+        if ($storedHash === null && $message->tipe === 'teks' && \is_string($message->isi_teks_transkrip)) {
+            $storedHash = hash('sha256', "text\0".trim($message->isi_teks_transkrip));
+        }
+
+        if ($storedHash !== null && ! hash_equals($storedHash, $requestHash)) {
+            return response()->json([
+                'code' => 'id_klien_conflict',
+                'message' => 'ID klien ini sudah digunakan untuk payload yang berbeda.',
+            ], 409);
+        }
+
+        return $this->messageResponse($message, 200);
+    }
+
+    private function requestHash(StoreIntakeRequest $request, ?string $audioPath): ?string
+    {
+        $audio = $request->file('audio');
+
+        if ($audio !== null) {
+            if (! \is_string($audioPath)) {
+                return null;
+            }
+
+            $audioHash = hash_file('sha256', $audioPath);
+
+            return \is_string($audioHash) ? hash('sha256', "audio\0".$audioHash) : null;
+        }
+
+        return hash('sha256', "text\0".trim((string) $request->validated('text')));
     }
 }

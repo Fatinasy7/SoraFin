@@ -5,7 +5,9 @@ use App\Http\Middleware\RequireActiveConsent;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 $trustedProxySetting = $_SERVER['TRUSTED_PROXIES']
     ?? $_ENV['TRUSTED_PROXIES']
@@ -18,7 +20,7 @@ $trustedProxies = array_values(array_filter(
 
 foreach ($trustedProxies as $proxy) {
     if (str_contains($proxy, '*')) {
-        throw new \InvalidArgumentException('TRUSTED_PROXIES must contain explicit IP addresses or CIDR ranges; wildcards are not allowed.');
+        throw new InvalidArgumentException('TRUSTED_PROXIES must contain explicit IP addresses or CIDR ranges; wildcards are not allowed.');
     }
 }
 
@@ -47,4 +49,16 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        $exceptions->render(function (ValidationException $exception, Request $request): ?JsonResponse {
+            if (! $request->is('api/*')) {
+                return null;
+            }
+
+            return response()->json([
+                'code' => 'validation_failed',
+                'message' => 'Data yang dikirim tidak valid.',
+                'errors' => $exception->errors(),
+            ], 422);
+        });
     })->create();

@@ -134,6 +134,42 @@ class TransactionConfirmationTest extends TestCase
         $this->assertSame(0, AuditLog::query()->where('id_transaksi', $transaction->id_transaksi)->count());
     }
 
+    public function test_patch_returns_409_when_expected_version_is_stale(): void
+    {
+        [$pengguna, $token] = $this->createAuthenticatedPengguna();
+        $transaction = $this->createDraft($pengguna);
+        $transaction->item = 'Kopi';
+        $transaction->save();
+
+        $this->withToken($token)
+            ->patchJson('/api/v1/transaksi/'.$transaction->id_transaksi, [
+                'versi' => 2,
+                'item' => 'Teh',
+            ])
+            ->assertConflict()
+            ->assertJsonPath('code', 'version_conflict')
+            ->assertJsonPath('details.versi_diminta', 2)
+            ->assertJsonPath('details.versi_terkini', 1);
+
+        $this->assertSame('Kopi', $transaction->fresh()->item);
+        $this->assertSame(1, $transaction->fresh()->versi);
+        $this->assertSame(0, AuditLog::query()->where('id_transaksi', $transaction->id_transaksi)->count());
+    }
+
+    public function test_patch_returns_standard_422_for_an_invalid_expected_version(): void
+    {
+        [$pengguna, $token] = $this->createAuthenticatedPengguna();
+        $transaction = $this->createDraft($pengguna);
+
+        $this->withToken($token)
+            ->patchJson('/api/v1/transaksi/'.$transaction->id_transaksi, [
+                'versi' => 0,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'validation_failed')
+            ->assertJsonValidationErrors('versi');
+    }
+
     #[DataProvider('invalidCorrectionPayloads')]
     public function test_patch_returns_422_for_invalid_correction_values(
         string $field,

@@ -18,7 +18,7 @@ Dokumen ini mencatat perilaku API yang ada dan keputusan BE-00 yang ditetapkan p
 | Akun dan consent | Google OAuth 2.0 / OpenID Connect adalah metode login utama MVP; OTP email adalah opsional/menyusul. Consent eksplisit aktif `mvp-v1.0` wajib sebelum pemrosesan data. | SRS v4.0; endpoint BE-02 kini tersedia, perlu uji integrasi Google dan Frontend |
 | Sesi | Bearer token berlaku 30 hari sejak aktivitas terakhir (sliding expiration) atau sampai dicabut saat logout. | Middleware memperpanjang expiry 30 hari pada permintaan terautentikasi; endpoint logout perangkat saat ini/semua tersedia |
 | Transcript | Saat ini disimpan pada tabel `pesan` dan dikembalikan pada respons intake; tidak boleh masuk log aplikasi. | Perilaku saat ini dicatat; retensi, penghapusan, dan kebutuhan UI masih TBD |
-| Error API | Bentuk error saat ini didokumentasikan apa adanya. Standardisasi envelope ditunda ke BE-09. | Belum seragam |
+| Error API | Validasi API menggunakan envelope `validation_failed`; konflik kontrak yang sudah diterapkan memiliki `code` stabil. | Sebagian distandardisasi; cakupan error/observabilitas BE-09 masih perlu review |
 
 Database produksi, backup/enkripsi, retensi data, aturan zona waktu/laporan, dan keputusan final SRS tetap memerlukan persetujuan pemilik terkait.
 
@@ -33,6 +33,35 @@ Database produksi, backup/enkripsi, retensi data, aturan zona waktu/laporan, dan
 - Token bearer acak hanya dikembalikan satu kali pada respons login; basis data hanya menyimpan hash SHA-256. Logout mencabut sesi perangkat saat ini atau semua sesi pengguna.
 - OTP email tetap opsional/menyusul setelah uji pertama MVP dan tidak tersedia pada endpoint saat ini.
 - Jangan menulis audio, transcript, API key, bearer token, atau hash token ke log aplikasi.
+
+### Envelope error
+
+Validasi request pada route `api/*` mengembalikan HTTP `422` dengan bentuk:
+
+```json
+{
+  "code": "validation_failed",
+  "message": "Data yang dikirim tidak valid.",
+  "errors": {
+    "nama_usaha": ["Nama usaha wajib diisi."]
+  }
+}
+```
+
+Konflik domain yang sudah distandardisasi mengembalikan HTTP `409` dengan `code` dan `message`; `details` disertakan bila perlu. Kode yang tersedia mencakup `consent_version_mismatch`, `id_klien_conflict`, `version_conflict`, `transaction_state_conflict`, dan `draft_expired`. Error autentikasi/otorisasi dan kegagalan layanan eksternal belum seluruhnya memakai satu envelope; standardisasi dan observabilitas penuh masih perlu review BE-09.
+
+Contoh payload konflik versi:
+
+```json
+{
+  "code": "version_conflict",
+  "message": "Draft telah berubah. Muat ulang data sebelum mengirim koreksi.",
+  "details": {
+    "versi_diminta": 2,
+    "versi_terkini": 3
+  }
+}
+```
 
 ### Endpoint autentikasi dan consent
 
@@ -50,7 +79,7 @@ Endpoint publik dengan rate limit. Request JSON:
 }
 ```
 
-Untuk akun baru, `nama_usaha`, `jenis_usaha`, `consent_accepted: true`, dan versi consent aktif wajib diberikan; record akun/usaha tidak dibuat sebelum persetujuan tersebut tervalidasi. Jika versinya sudah berubah, server mengembalikan `409 consent_version_mismatch`. Pengguna lama dapat masuk tanpa consent baru, lalu melihat atau memberi persetujuan melalui endpoint consent. Respons berhasil mengembalikan `access_token` sekali, `token_type`, expiry, profil pemilik minimal, dan status/teks consent aktif. Jangan simpan token mentah di klien persisten atau log; perlakukan seperti bearer credential.
+Untuk akun baru, `nama_usaha`, `jenis_usaha`, `consent_accepted: true`, dan versi consent aktif wajib diberikan; record akun/usaha tidak dibuat sebelum persetujuan tersebut tervalidasi. Jika versinya sudah berubah, server mengembalikan `409 consent_version_mismatch`. Pengguna lama dapat masuk tanpa consent baru, lalu melihat atau memberi persetujuan melalui endpoint consent. Respons berhasil mengembalikan `access_token` sekali, `token_type`, expiry, objek `pengguna`, objek `profil` dengan `id_usaha`, `nama_usaha`, dan `jenis_usaha`, serta status/teks consent aktif. Objek profil memakai struktur yang sama dengan `GET /api/v1/me`. Jangan simpan token mentah di klien persisten atau log; perlakukan seperti bearer credential.
 
 | HTTP | Kondisi |
 |---|---|
@@ -60,6 +89,40 @@ Untuk akun baru, `nama_usaha`, `jenis_usaha`, `consent_accepted: true`, dan vers
 | `409` | Versi consent yang dikirim tidak sama dengan versi aktif |
 | `422` | Payload tidak valid, consent akun baru belum diberikan, atau data usaha belum lengkap |
 | `503` | Verifikasi Google/JWKS tidak tersedia atau client ID belum dikonfigurasi |
+
+#### Profil usaha aktif
+
+Endpoint berikut hanya memerlukan sesi bearer yang valid; pengguna aktif dan usaha selalu diambil dari sesi, bukan dari ID yang dikirim klien.
+
+- `GET /api/v1/me`: membaca objek `pengguna` dan `profil` aktif. Struktur `profil` sama dengan respons login.
+- `PATCH /api/v1/me`: memperbarui `nama_usaha` dan `jenis_usaha`. Kedua field wajib berupa string non-kosong setelah trim, maksimal 255 karakter. `id_usaha` dilarang pada payload; usaha sasaran tidak dapat dipilih klien.
+- Kedua endpoint tidak memerlukan consent aktif. Tanpa sesi atau jika pengguna nonaktif, request ditolak `401`; payload update tidak valid mengembalikan envelope `422 validation_failed`.
+
+Contoh response `GET /api/v1/me` dan `PATCH /api/v1/me`:
+
+```json
+{
+  "pengguna": {
+    "id_pengguna": 123,
+    "nama": "Pemilik Uji",
+    "peran": "pemilik"
+  },
+  "profil": {
+    "id_usaha": 456,
+    "nama_usaha": "Warung Uji",
+    "jenis_usaha": "Kuliner"
+  }
+}
+```
+
+Contoh request `PATCH /api/v1/me`:
+
+```json
+{
+  "nama_usaha": "Warung Baru",
+  "jenis_usaha": "Kuliner"
+}
+```
 
 #### Consent
 
@@ -75,6 +138,10 @@ Ketiga route memerlukan sesi bearer, tetapi tidak memerlukan consent aktif. Peng
 - `POST /api/v1/auth/logout`: mencabut sesi dari bearer token yang sedang digunakan.
 - `POST /api/v1/auth/logout-all`: mencabut semua sesi aktif milik pengguna.
 - Keduanya memerlukan sesi bearer dan mengembalikan `200 OK`. Request terautentikasi yang sukses memperbarui `kedaluwarsa_pada` ke 30 hari sejak aktivitas terakhir; token yang dicabut/expired ditolak HTTP `401`.
+
+#### Penghapusan akun (BR-05)
+
+`DELETE /api/v1/akun` memerlukan sesi bearer, tetapi tidak memerlukan consent aktif. Sesuai BR-05, endpoint menghapus permanen seluruh data usaha dan seluruh pengguna terkait dalam satu transaksi database; keberhasilan mengembalikan `204 No Content`. Implementasi menghapus dalam urutan: audit log, transaksi, pesan, consent/sesi/preferensi klasifikasi/laporan, pengguna, lalu usaha. Urutan eksplisit ini mematuhi FK `RESTRICT`/`NO ACTION` dan tidak mengandalkan cascade DB. Jika operasi gagal, transaksi database di-rollback agar tidak meninggalkan penghapusan parsial. Seluruh data pengguna/usaha terkait, termasuk histori transaksi dan audit, ikut dihapus sesuai BR-05.
 
 ## 3. Intake teks atau audio
 
@@ -115,12 +182,13 @@ Secara pembagian backlog, BE-03 mencakup penerimaan dan validasi input. Endpoint
 
 #### Idempotensi
 
-`id_klien` unik per pengguna (`UNIQUE (id_pengguna, id_klien)`). Retry dengan ID yang sama mengembalikan pesan/draft yang pertama dengan HTTP `200`; audio tidak diproses ulang dan draft baru tidak dibuat. Klien harus menggunakan ID yang sama hanya untuk retry operasi logis yang sama. Saat ini payload berbeda dengan ID yang sama juga mendapatkan record pertama; kebijakan respons eksplisit untuk konflik payload belum ditetapkan.
+`id_klien` unik per pengguna (`UNIQUE (id_pengguna, id_klien)`). Server menyimpan hash SHA-256 dari input teks yang dinormalisasi atau isi berkas audio; teks/audio mentah tidak ditambahkan ke log. Retry dengan ID dan payload yang sama mengembalikan pesan/draft pertama dengan HTTP `200`; audio/STT/LLM tidak diproses ulang dan draft baru tidak dibuat. Penggunaan ID yang sama untuk payload berbeda mengembalikan HTTP `409` dengan `code: "id_klien_conflict"`. Klien harus menggunakan ID yang sama hanya untuk retry operasi logis yang sama. Record teks legacy tanpa hash dibandingkan dari transcript tersimpan; payload audio legacy tanpa hash tidak dapat dibandingkan secara retrospektif dan diperlakukan sebagai replay kompatibel.
 
 #### Respons berhasil
 
 - `201 Created`: pesan dan draft baru dibuat.
-- `200 OK`: ID klien sudah pernah diproses; record lama dikembalikan.
+- `200 OK`: ID klien dan payload yang sama pernah diproses; record lama dikembalikan.
+- `409 Conflict`: ID klien sudah digunakan untuk payload berbeda (`id_klien_conflict`).
 
 Struktur respons saat ini (atribut `ekstraksi_schema` dijelaskan sesudah contoh):
 
@@ -158,11 +226,11 @@ Respons nyata juga menyertakan `ekstraksi_schema` sebagai objek JSON Schema. `tr
 | HTTP | Kondisi | Bentuk yang dikembalikan |
 |---|---|---|
 | `401` | Sesi tidak valid | `{"message":"Unauthenticated."}` |
-| `422` | Validasi gagal, termasuk format/ukuran/durasi audio | Response validasi Laravel dengan `message` dan `errors` |
+| `422` | Validasi gagal, termasuk format/ukuran/durasi audio | Envelope `code: "validation_failed"`, `message`, dan `errors` |
 | `503` | STT gagal | `{"message":"...","code":"stt_unavailable"}` |
 | `503` | Ekstraksi LLM gagal | `{"message":"...","code":"extraction_unavailable"}` |
 
-Provider error tidak menyertakan payload provider, transcript, atau secret dalam respons. Standardisasi format error lintas endpoint ditunda ke BE-09.
+Provider error tidak menyertakan payload provider, transcript, atau secret dalam respons. Standardisasi penuh error lintas endpoint/observabilitas masih perlu review BE-09.
 
 ## 4. Koreksi dan konfirmasi transaksi
 
@@ -170,22 +238,22 @@ Semua endpoint di bawah memakai bearer session.
 
 ### `PATCH /api/v1/transaksi/{id_transaksi}`
 
-Memperbarui satu atau lebih field draft. Field yang dapat dikirim: `tanggal`, `item`, `jumlah`, `satuan`, `harga_total`, `jenis`, dan `klasifikasi`. Nilai dapat `null` untuk menandai draft belum lengkap. Nilai enum:
+Memperbarui satu atau lebih field draft. Field yang dapat dikirim: `tanggal`, `item`, `jumlah`, `satuan`, `harga_total`, `jenis`, dan `klasifikasi`. Nilai dapat `null` untuk menandai draft belum lengkap. `versi` opsional dapat dikirim sebagai versi yang dibaca klien; jika tidak sama dengan versi terbaru setelah row dikunci, server mengembalikan `409` (`version_conflict`) tanpa mengubah draft. Nilai enum:
 
 - `jenis`: `pemasukan` atau `pengeluaran`
 - `klasifikasi`: `usaha` atau `pribadi`
 
 `jumlah` harus numerik dan lebih dari nol; `harga_total` harus integer rupiah dan minimal nol. Setidaknya satu field harus dikirim. Transaksi hanya dapat diubah pemiliknya saat berstatus `Menunggu Konfirmasi`. Perubahan menaikkan `versi`, ditulis ke audit log, dan koreksi klasifikasi memperbarui preferensi klasifikasi.
 
-Respons `200 OK` berisi objek `transaksi` dengan field transaksi, `status`, `versi`, dan `field_ragu`. Mengubah field yang ditandai ragu akan menghapus penanda ragu untuk field itu.
+Respons `200 OK` berisi objek `transaksi` dengan field transaksi, `status`, `versi`, dan `field_ragu`. Mengubah field yang ditandai ragu akan menghapus penanda ragu untuk field itu. Konflik versi mengembalikan `details.versi_diminta` dan `details.versi_terkini`.
 
 ### `POST /api/v1/transaksi/{id_transaksi}/simpan`
 
 Menyimpan transaksi setelah seluruh field berikut tidak kosong: `tanggal`, `item`, `jumlah`, `satuan`, `harga_total`, `jenis`, dan `klasifikasi`. Perubahan status: `Menunggu Konfirmasi` → `Tersimpan`; versi bertambah dan audit log dibuat.
 
 - `200 OK`: transaksi berhasil disimpan.
-- `409 Conflict`: transaksi tidak lagi menunggu konfirmasi atau masa konfirmasi yang tercatat telah berakhir.
-- `422 Unprocessable Entity`: field wajib masih kosong; respons menyertakan `missing_fields`.
+- `409 Conflict`: kode `transaction_state_conflict` bila transaksi tidak lagi menunggu konfirmasi, atau `draft_expired` bila masa konfirmasi yang tercatat telah berakhir.
+- `422 Unprocessable Entity`: envelope `validation_failed`; field wajib yang masih kosong disertakan dalam `errors` dan `missing_fields`.
 
 ### `POST /api/v1/transaksi/{id_transaksi}/batal`
 
@@ -219,22 +287,22 @@ Draft boleh memiliki field kosong/ragu. Hanya konfirmasi `simpan` yang mengubah 
 2. Frontend dan Product menyetujui apakah UI membutuhkan transcript dan `ekstraksi_schema` utuh dalam respons. Tentukan retensi, ekspor, dan penghapusan transcript sebelum kebijakan privasi final.
 3. Uji integrasi BE-02 bersama Frontend dengan Google client ID khusus environment, termasuk alur Google Identity Services, consent `mvp-v1.0`, sesi sliding 30 hari, dan logout. OTP email tetap opsional/menyusul.
 4. Putuskan provider/model LLM final; konfigurasi Groq saat ini sementara. Finalisasi provider STT, biaya, lokasi pemrosesan, dan retry juga memerlukan persetujuan.
-5. Tetapkan kebijakan bila ID idempotensi yang sama dipakai untuk payload berbeda.
-6. Putuskan format tanggal request kanonis; implementasi koreksi saat ini memakai validasi Laravel `date`, sementara respons memakai `YYYY-MM-DD`.
-7. Tentukan representasi JSON kanonis untuk `jumlah`; respons intake dan respons transaksi saat ini berbeda.
-8. Tentukan umur draft; jangan menganggap 24 jam sudah diterapkan.
-9. Standardisasi envelope error di BE-09, termasuk `code` stabil untuk validasi, otorisasi, konflik, dan error internal.
-10. Sepakati engine database produksi, backup/enkripsi, aturan timezone/periode/pembulatan laporan, serta skema penghapusan akun.
+5. Putuskan format tanggal request kanonis; implementasi koreksi saat ini memakai validasi Laravel `date`, sementara respons memakai `YYYY-MM-DD`.
+6. Tentukan representasi JSON kanonis untuk `jumlah`; respons intake dan respons transaksi saat ini berbeda.
+7. Tentukan umur draft; jangan menganggap 24 jam sudah diterapkan.
+8. Lengkapi standardisasi error/observabilitas BE-09 untuk error autentikasi, otorisasi, dan layanan eksternal.
+9. Sepakati engine database produksi, backup/enkripsi, serta aturan timezone/periode/pembulatan laporan.
 
-## 7. Pemetaan ke implementasi BE-02
+## 7. Pemetaan ke implementasi BE-02 dan profil
 
-Implementasi backend BE-02 kini tersedia melalui:
+Implementasi backend BE-02 dan profil pengguna saat ini tersedia melalui:
 
 - [AuthController.php](../app/Http/Controllers/Api/AuthController.php), [GoogleLoginRequest.php](../app/Http/Requests/GoogleLoginRequest.php), dan [GoogleIdTokenVerifier.php](../app/Services/Auth/GoogleIdTokenVerifier.php)
 - [ConsentController.php](../app/Http/Controllers/Api/ConsentController.php), [ConsentManager.php](../app/Services/Auth/ConsentManager.php), dan [RequireActiveConsent.php](../app/Http/Middleware/RequireActiveConsent.php)
 - [AuthenticatePenggunaSession.php](../app/Http/Middleware/AuthenticatePenggunaSession.php) serta route BE-02 pada [routes/api.php](../routes/api.php)
+- [CurrentUserController.php](../app/Http/Controllers/Api/CurrentUserController.php), [UpdateBusinessProfileRequest.php](../app/Http/Requests/UpdateBusinessProfileRequest.php), dan [AuthenticatedProfilePayload.php](../app/Services/Auth/AuthenticatedProfilePayload.php)
 
-Schema/migration dan model tidak diubah. Google client ID perlu dikonfigurasi pada environment deployment (`GOOGLE_CLIENT_ID`); live sign-in dan credential exchange frontend belum diverifikasi. OTP tidak termasuk implementasi awal.
+Endpoint profil membaca dan memperbarui usaha dari sesi pengguna, bukan ID yang dipilih klien. Login dan `GET /api/v1/me` menyertakan profil dengan struktur konsisten. Google client ID perlu dikonfigurasi pada environment deployment (`GOOGLE_CLIENT_ID`); live sign-in dan credential exchange frontend belum diverifikasi. OTP tidak termasuk implementasi awal.
 
 ## 8. Pemetaan ke implementasi
 
@@ -247,8 +315,10 @@ Kontrak ini mencerminkan route dan kode yang tersedia, bukan pernyataan bahwa AP
 - [TransactionConfirmationController.php](../app/Http/Controllers/Api/TransactionConfirmationController.php)
 - [TransactionExtractionSchema.php](../app/Services/Transactions/TransactionExtractionSchema.php)
 - [AuthenticatePenggunaSession.php](../app/Http/Middleware/AuthenticatePenggunaSession.php)
+- [AccountDeletionService.php](../app/Services/AccountDeletionService.php) untuk orkestrasi hapus akun BR-05 di atas FK `RESTRICT`/`NO ACTION`
+- Migration idempotensi [2027_01_02_071302_add_request_hash_to_pesan_table.php](../database/migrations/2027_01_02_071302_add_request_hash_to_pesan_table.php)
 
-Perubahan implementasi untuk mengubah perilaku dalam kontrak harus ditinjau terpisah; migration, model, route/controller/request, dan service STT/LLM tidak diubah oleh dokumen ini.
+Draft intake tetap memakai nama `transaksi.ekstraksi` (bukan `draf_transaksi`); `POST /api/v1/input` tidak mengubah envelope yang sedang dipakai Frontend.
 
 ## 9. Ledger dan ringkasan dashboard (BE-06)
 
@@ -355,7 +425,7 @@ Aturan laporan BE-07 yang hanya memakai klasifikasi `usaha` pada bagian kontrak 
 
 `php artisan test --compact tests/Feature/TransactionLedgerTest.php` lulus pada 2 Januari 2027: 21 tes, 107 assertion. Ini verifikasi terarah, bukan hasil full suite atau uji integrasi staging.
 
-Status BE-06 tidak menandakan seluruh kesiapan produk selesai: laporan server (BE-07), ekspor/penghapusan dan retensi data (BE-08), standardisasi error/observabilitas (BE-09), serta uji E2E/staging (BE-10) masih tertunda. Google OIDC belum diverifikasi live. Intake audio saat ini hanya menerima MIME WebM/MP4; AAC/OGG serta validasi codec dan matriks browser belum tersedia.
+Status BE-06 tidak menandakan seluruh kesiapan produk selesai: laporan server (BE-07), ekspor data dan retensi (sisa BE-08), standardisasi error/observabilitas penuh (BE-09), serta uji E2E/staging (BE-10) masih tertunda. Orkestrasi penghapusan akun BR-05 tersedia, tetapi perlu uji integrasi di database target sebelum deploy. Google OIDC belum diverifikasi live. Intake audio saat ini hanya menerima MIME WebM/MP4; AAC/OGG serta validasi codec dan matriks browser belum tersedia.
 
 ## 10. Catatan integrasi singkat untuk Fitozulhian Jabatami
 

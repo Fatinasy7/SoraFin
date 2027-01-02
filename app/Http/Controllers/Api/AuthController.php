@@ -8,6 +8,7 @@ use App\Models\Pengguna;
 use App\Models\Sesi;
 use App\Models\Usaha;
 use App\Services\Auth\AccountLinkConflict;
+use App\Services\Auth\AuthenticatedProfilePayload;
 use App\Services\Auth\ConsentManager;
 use App\Services\Auth\GoogleIdentity;
 use App\Services\Auth\GoogleIdentityVerifierInterface;
@@ -25,6 +26,7 @@ final class AuthController extends Controller
         GoogleLoginRequest $request,
         GoogleIdentityVerifierInterface $verifier,
         ConsentManager $consent,
+        AuthenticatedProfilePayload $profilePayload,
     ): JsonResponse {
         try {
             $identity = $verifier->verify($request->validated('credential'));
@@ -98,11 +100,7 @@ final class AuthController extends Controller
             'access_token' => $token,
             'token_type' => 'Bearer',
             'expires_at' => $session->kedaluwarsa_pada?->toIso8601String(),
-            'pengguna' => [
-                'id_pengguna' => $pengguna->id_pengguna,
-                'nama' => $pengguna->nama,
-                'peran' => $pengguna->peran,
-            ],
+            ...$profilePayload->toArray($pengguna),
             'consent' => [
                 'version' => $consent->version(),
                 'text' => $consent->text(),

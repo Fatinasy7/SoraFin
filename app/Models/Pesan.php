@@ -25,7 +25,12 @@ class Pesan extends Model
         'sumber',
         'tipe',
         'isi_teks_transkrip',
+        'request_hash',
         'waktu',
+    ];
+
+    protected $hidden = [
+        'request_hash',
     ];
 
     protected function casts(): array

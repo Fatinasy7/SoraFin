@@ -1,7 +1,9 @@
 <?php
 
+use App\Http\Controllers\Api\AccountController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\ConsentController;
+use App\Http\Controllers\Api\CurrentUserController;
 use App\Http\Controllers\Api\TransactionConfirmationController;
 use App\Http\Controllers\Api\TransactionIntakeController;
 use App\Http\Controllers\Api\TransactionLedgerController;
@@ -15,6 +17,13 @@ Route::prefix('v1')->group(function (): void {
         ->name('api.v1.consent.text');
 
     Route::middleware('pengguna.session')->group(function (): void {
+        Route::get('/me', [CurrentUserController::class, 'show'])
+            ->name('api.v1.me.show');
+        Route::patch('/me', [CurrentUserController::class, 'update'])
+            ->name('api.v1.me.update');
+        Route::delete('/akun', [AccountController::class, 'destroy'])
+            ->name('api.v1.akun.destroy');
+
         Route::get('/consent', [ConsentController::class, 'show'])
             ->name('api.v1.consent.show');
         Route::post('/consent', [ConsentController::class, 'store'])

@@ -94,7 +94,7 @@ class TransactionExtractionTest extends TestCase
 
         $this->withToken($token)->postJson('/api/v1/input', [
             'id_klien' => 'extract-slanga-001',
-            'text' => 'Nilai baru untuk retry',
+            'text' => 'Tadi jual kopi satu gelas goceng.',
         ])->assertOk()
             ->assertJsonPath('transaksi.ekstraksi.field_ragu', ['harga_total']);
 

@@ -40,6 +40,8 @@ class AuthFlowTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('token_type', 'Bearer')
             ->assertJsonPath('pengguna.peran', 'pemilik')
+            ->assertJsonPath('profil.nama_usaha', 'Warung Uji')
+            ->assertJsonPath('profil.jenis_usaha', 'Kuliner')
             ->assertJsonPath('consent.version', 'mvp-v1.0')
             ->assertJsonPath('consent.accepted', true);
 
@@ -67,6 +69,12 @@ class AuthFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('accepted', true)
             ->assertJsonMissingPath('access_token');
+
+        $this->withToken($token)
+            ->getJson('/api/v1/me')
+            ->assertOk()
+            ->assertJsonPath('profil.nama_usaha', 'Warung Uji')
+            ->assertJsonPath('profil.jenis_usaha', 'Kuliner');
     }
 
     public function test_invalid_google_credential_does_not_create_an_account_or_session(): void
