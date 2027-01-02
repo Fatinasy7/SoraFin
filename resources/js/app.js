@@ -68,9 +68,11 @@ const apiClient = {
                 throw new ApiError(null, 'network_error');
             }
 
-            const payload = response.headers.get('content-type')?.includes('application/json')
-                ? await response.json()
-                : null;
+            const payload = response.status === 204
+                ? null
+                : response.headers.get('content-type')?.includes('application/json')
+                    ? await response.json()
+                    : null;
 
             if (response.status === 401 && requestToken) {
                 apiClient.clearAccessToken();
@@ -99,6 +101,13 @@ const apiClient = {
                     : null;
                 const details = {
                     missingFields: Array.isArray(payload?.missing_fields) ? payload.missing_fields : [],
+                    message: typeof payload?.message === 'string' ? payload.message : null,
+                    validationErrors: payload?.errors && typeof payload.errors === 'object'
+                        ? payload.errors
+                        : {},
+                    serverDetails: payload?.details && typeof payload.details === 'object' && !Array.isArray(payload.details)
+                        ? payload.details
+                        : null,
                 };
 
                 throw new ApiError(response.status, code, validationFields, consent, details);
@@ -153,6 +162,13 @@ const googleAuthPanel = document.querySelector('#google-auth-panel');
 const registrationForm = document.querySelector('#registration-form');
 const existingConsentForm = document.querySelector('#existing-consent-form');
 const authSessionPanel = document.querySelector('#auth-session-panel');
+const profileForm = document.querySelector('#profile-form');
+const profileFormStatus = document.querySelector('#profile-form-status');
+const serverAccountDeleteSection = document.querySelector('#server-account-delete');
+const deleteAccountButton = document.querySelector('#delete-account');
+const deleteAccountStatus = document.querySelector('#delete-account-status');
+const reloadDraftButton = document.querySelector('#reload-draft');
+const dismissDraftButton = document.querySelector('#dismiss-draft');
 let editingTransactionId = null;
 let toastTimer;
 let recognition = null;
@@ -181,37 +197,38 @@ let demoBusinessName = 'Warung Contoh';
 let demoBusinessType = null;
 let serverProfile = null;
 let pendingServerProfile = null;
-let serverProfileEditedLocally = false;
 let serverSessionState = 'inactive';
 let lastServerSyncAt = null;
+let profileRequestVersion = 0;
+let profileFormPending = false;
+let accountDeletionPending = false;
 
 const formatRupiah = (amount) => new Intl.NumberFormat('id-ID').format(amount);
+
+const readServerVersion = (transaction) => {
+    const version = Number(transaction?.versi);
+
+    return Number.isSafeInteger(version) && version >= 1 ? version : null;
+};
 
 const firstNonEmptyText = (...values) => values.find(
     (value) => typeof value === 'string' && value.trim() !== '',
 )?.trim() ?? null;
 
-const createServerProfile = (response, registrationProfile = null) => {
-    const businessName = firstNonEmptyText(
-        response?.usaha?.nama_usaha,
-        response?.profil?.nama_usaha,
-        response?.pengguna?.usaha?.nama_usaha,
-        response?.pengguna?.nama_usaha,
-        registrationProfile?.nama_usaha,
-    );
-    const businessType = firstNonEmptyText(
-        response?.usaha?.jenis_usaha,
-        response?.profil?.jenis_usaha,
-        response?.pengguna?.usaha?.jenis_usaha,
-        response?.pengguna?.jenis_usaha,
-        registrationProfile?.jenis_usaha,
-    );
-    const userName = firstNonEmptyText(response?.pengguna?.nama);
+const createServerProfile = (response) => {
+    const businessId = Number(response?.profil?.id_usaha);
+    const businessName = firstNonEmptyText(response?.profil?.nama_usaha);
+    const businessType = firstNonEmptyText(response?.profil?.jenis_usaha);
+
+    if (!Number.isSafeInteger(businessId) || businessId < 1 || !businessName || !businessType) {
+        throw new ApiError(null, 'invalid_profile_response');
+    }
 
     return {
+        businessId,
         businessName,
         businessType,
-        avatarName: businessName ?? userName ?? 'Akun server',
+        avatarName: businessName,
     };
 };
 
@@ -306,17 +323,113 @@ const renderActiveBusinessProfile = () => {
     settingsBusinessType.textContent = businessType ?? '';
     settingsBusinessType.hidden = !businessType;
     document.querySelector('#settings-profile-source').textContent = isServerSessionActive
-        ? serverProfileEditedLocally
-            ? 'Profil sesi server · perubahan lokal'
-            : 'Profil usaha aktif pada sesi server'
+        ? 'Profil usaha aktif pada sesi server'
         : isServerMode
             ? 'Profil server belum tersedia'
             : 'Profil usaha contoh (demo)';
+    serverAccountDeleteSection.hidden = !isServerSessionActive;
 
     if (isServerSessionActive) {
         authButton.querySelector('span:nth-child(2)').textContent = businessName;
     } else {
         authButton.querySelector('span:nth-child(2)').textContent = 'Masuk dengan Google';
+    }
+};
+
+const setProfileFormStatus = (message, isError = false) => {
+    profileFormStatus.textContent = message;
+    profileFormStatus.hidden = message === '';
+    profileFormStatus.classList.toggle('text-rose-700', isError);
+    profileFormStatus.classList.toggle('text-slate-600', !isError);
+};
+
+const setProfileFormLoading = (isLoading) => {
+    profileFormPending = isLoading;
+    profileForm.querySelectorAll('input, select, button[type="submit"]').forEach((control) => {
+        control.disabled = isLoading;
+    });
+};
+
+const setProfileTypeInput = (businessType) => {
+    const typeInput = document.querySelector('#shop-type-input');
+    const hasOption = Array.from(typeInput.options).some((option) => option.value === businessType);
+
+    if (businessType && !hasOption) {
+        const option = document.createElement('option');
+        option.value = businessType;
+        option.textContent = businessType;
+        typeInput.add(option);
+    }
+
+    typeInput.value = businessType ?? '';
+};
+
+const profileRequestErrorMessage = (error, action) => {
+    if (!(error instanceof ApiError)) {
+        return `Profil tidak dapat ${action}. Coba lagi.`;
+    }
+
+    if (error.status === 401) {
+        return 'Sesi server berakhir. Masuk kembali sebelum mengubah profil.';
+    }
+
+    if (error.code === 'network_error' || error.status === null || error.status >= 500) {
+        return `Koneksi atau server bermasalah. Profil belum ${action}; periksa koneksi lalu coba lagi.`;
+    }
+
+    if (error.status === 422) {
+        const validationMessage = Object.values(error.details?.validationErrors ?? {})
+            .flat()
+            .find((message) => typeof message === 'string' && message.trim() !== '');
+
+        return validationMessage ?? 'Nama dan jenis usaha harus diisi dengan format yang valid.';
+    }
+
+    return error.details?.message ?? `Profil tidak dapat ${action}. Periksa sesi lalu coba lagi.`;
+};
+
+const refreshServerProfile = async ({ updateForm = false } = {}) => {
+    if (!hasActiveServerSession()) {
+        return;
+    }
+
+    const requestVersion = ++profileRequestVersion;
+
+    if (updateForm) {
+        setProfileFormLoading(true);
+        setProfileFormStatus('Memuat profil terbaru dari server…');
+    }
+
+    try {
+        const response = await apiClient.request('/me');
+        const profile = createServerProfile(response);
+
+        if (requestVersion !== profileRequestVersion || !hasActiveServerSession()) {
+            return;
+        }
+
+        serverProfile = profile;
+        renderActiveBusinessProfile();
+
+        if (updateForm) {
+            document.querySelector('#shop-name-input').value = profile.businessName;
+            setProfileTypeInput(profile.businessType);
+            setProfileFormStatus('Profil terbaru berhasil dimuat dari server.');
+        }
+    } catch (error) {
+        if (requestVersion === profileRequestVersion) {
+            const message = profileRequestErrorMessage(error, 'dimuat');
+
+            if (updateForm) {
+                setProfileFormStatus(message, true);
+            } else {
+                showApiNotice(message);
+            }
+        }
+    } finally {
+        if (updateForm && requestVersion === profileRequestVersion) {
+            setProfileFormLoading(false);
+        }
     }
 };
 
@@ -417,7 +530,6 @@ const renderDemoTransactions = () => {
     document.querySelector('#empty-transactions-copy').textContent = 'Coba ubah kata kunci atau filter data demo.';
     document.querySelector('.ledger-table').hidden = filteredTransactions.length === 0;
     document.querySelector('#transaction-count').textContent = `Menampilkan ${filteredTransactions.length} dari ${transactions.length} transaksi demo`;
-    document.querySelector('#saved-count').textContent = String(142 + transactions.length - 5);
     document.querySelector('#ledger-status').textContent = 'Sumber: array demo di memori halaman; bukan data tersimpan di server.';
     document.querySelector('#server-recent-transactions').replaceChildren();
     document.querySelector('#empty-server-recent').hidden = true;
@@ -517,6 +629,7 @@ const renderServerTransactions = () => {
 
 const renderTransactions = () => {
     renderActiveBusinessProfile();
+    renderTransactionOverview();
     updateTransactionNavCount();
 
     document.querySelectorAll('[data-ledger-source]').forEach((button) => {
@@ -559,7 +672,60 @@ const setCurrentMonthPeriod = () => {
     document.querySelector('#summary-to').value = localDateString(monthEnd);
 };
 
+const renderTransactionOverview = () => {
+    const balance = document.querySelector('#transaction-balance');
+    const balanceDetail = document.querySelector('#transaction-balance-detail');
+    const income = document.querySelector('#transaction-income');
+    const incomeDetail = document.querySelector('#transaction-income-detail');
+    const expense = document.querySelector('#transaction-expense');
+    const expenseDetail = document.querySelector('#transaction-expense-detail');
+    const status = document.querySelector('#transaction-overview-status');
+    const clearValues = (detail) => {
+        balance.textContent = '—';
+        income.textContent = '—';
+        expense.textContent = '—';
+        balanceDetail.textContent = detail;
+        incomeDetail.textContent = detail;
+        expenseDetail.textContent = detail;
+    };
+
+    if (ledgerSource !== 'server') {
+        clearValues('Ringkasan demo; bukan data server.');
+        balanceDetail.textContent = 'Saldo tidak tersedia pada ringkasan demo.';
+        status.textContent = 'Ringkasan demo; angka bukan data tersimpan di server.';
+        return;
+    }
+
+    if (serverSummaryError) {
+        clearValues('Ringkasan server tidak tersedia.');
+        status.textContent = serverSummaryError;
+        return;
+    }
+
+    if (serverSummaryLoading) {
+        clearValues('Memuat ringkasan server…');
+        status.textContent = 'Memuat ringkasan server…';
+        return;
+    }
+
+    if (!serverSummary) {
+        clearValues('Ringkasan server belum dimuat.');
+        status.textContent = 'Ringkasan server belum dimuat.';
+        return;
+    }
+
+    const business = serverSummary.ringkasan.usaha;
+
+    balanceDetail.textContent = 'Saldo tidak disediakan oleh ringkasan server.';
+    income.textContent = formatServerAmount(business.pemasukan);
+    incomeDetail.textContent = 'Sesuai ringkasan server.';
+    expense.textContent = formatServerAmount(business.pengeluaran);
+    expenseDetail.textContent = 'Sesuai ringkasan server.';
+    status.textContent = `Ringkasan server · ${serverSummary.periode.dari}–${serverSummary.periode.sampai} · ${business.jumlah_transaksi} transaksi usaha.`;
+};
+
 const renderServerSummary = () => {
+    renderTransactionOverview();
     const status = document.querySelector('#summary-status');
     const summaryValues = [
         '#summary-business-income',
@@ -733,6 +899,17 @@ const loadServerLedger = async (page = 1) => {
 
         serverLedgerData = response.data;
         serverLedgerMeta = response.meta;
+        if (currentDraft) {
+            const matchingTransaction = response.data.find(
+                (transaction) => Number(transaction?.id_transaksi) === currentDraft.id,
+            );
+            const latestVersion = readServerVersion(matchingTransaction);
+
+            if (latestVersion !== null) {
+                currentDraft.version = latestVersion;
+                currentDraft.status = matchingTransaction.status;
+            }
+        }
         serverLedgerLoading = false;
         recordServerSync();
         renderTransactions();
@@ -854,6 +1031,14 @@ const intakeErrorMessage = (error) => {
         return 'Persetujuan aktif diperlukan. Tinjau persetujuan lalu ulangi operasi yang sama.';
     }
 
+    if (error.status === 409 && error.code === 'id_klien_conflict') {
+        const serverMessage = error.details?.message;
+
+        return typeof serverMessage === 'string' && serverMessage.trim() !== ''
+            ? serverMessage
+            : 'ID klien ini sudah digunakan untuk payload yang berbeda.';
+    }
+
     if (error.status === 401) {
         return 'Sesi berakhir atau tidak aktif. Masuk kembali, lalu ulangi operasi yang sama.';
     }
@@ -895,15 +1080,22 @@ const draftFieldLabel = (field) => ({
     klasifikasi: 'klasifikasi',
 }[field] ?? field);
 
-const showDraft = (response) => {
+const showDraft = (response, operation = null) => {
     const transaction = response?.transaksi;
     const extraction = transaction?.ekstraksi;
+    const id = Number(transaction?.id_transaksi);
+    const version = readServerVersion(transaction);
 
-    if (!transaction || !Number.isInteger(Number(transaction.id_transaksi)) || Number(transaction.id_transaksi) < 1 || !extraction) {
+    if (!Number.isSafeInteger(id) || id < 1 || version === null || !extraction) {
         throw new ApiError(null, 'invalid_intake_response');
     }
 
-    currentDraft = { id: transaction.id_transaksi };
+    currentDraft = {
+        id,
+        version,
+        operation,
+        status: transaction.status,
+    };
     document.querySelector('#draft-date').value = extraction.tanggal ?? '';
     document.querySelector('#draft-item').value = extraction.item ?? '';
     document.querySelector('#draft-quantity').value = extraction.jumlah ?? '';
@@ -911,6 +1103,15 @@ const showDraft = (response) => {
     document.querySelector('#draft-total').value = extraction.harga_total ?? '';
     document.querySelector('#draft-type').value = extraction.jenis ?? '';
     document.querySelector('#draft-classification').value = extraction.klasifikasi ?? '';
+
+    const isEditable = transaction.status === 'Menunggu Konfirmasi';
+    const canReload = isEditable && operation !== null;
+    reloadDraftButton.hidden = !canReload;
+    dismissDraftButton.hidden = isEditable;
+    draftForm.querySelectorAll('input, select, #save-draft, #cancel-draft').forEach((control) => {
+        control.disabled = !isEditable;
+    });
+    dismissDraftButton.disabled = false;
 
     const missingFields = Array.isArray(extraction.field_kosong) ? extraction.field_kosong : [];
     const uncertainFields = Array.isArray(extraction.field_ragu) ? extraction.field_ragu : [];
@@ -924,9 +1125,11 @@ const showDraft = (response) => {
         notices.push(`Perlu ditinjau: ${uncertainFields.map(draftFieldLabel).join(', ')}.`);
     }
 
-    draftStatus.textContent = notices.length > 0
-        ? notices.join(' ')
-        : 'Periksa semua rincian sebelum menyimpan.';
+    draftStatus.textContent = !isEditable
+        ? `Draft berstatus ${transaction.status ?? 'tidak diketahui'} dan tidak dapat dikoreksi lagi. Periksa ledger server.`
+        : notices.length > 0
+            ? notices.join(' ')
+            : 'Periksa semua rincian sebelum menyimpan.';
     openModal(draftModal);
 };
 
@@ -996,7 +1199,7 @@ const runIntakeOperation = async (operation) => {
             audioIntakeForm.reset();
         }
         setIntakeStatus('');
-        showDraft(response);
+        showDraft(response, operation);
     } catch (error) {
         const message = error instanceof ApiError && error.code === 'invalid_intake_response'
             ? 'Server mengembalikan draft yang tidak dapat ditampilkan.'
@@ -1036,9 +1239,12 @@ const draftUpdatePayload = () => {
 
 const setConfirmationLoading = (isLoading) => {
     confirmationRequestPending = isLoading;
-    draftForm.querySelectorAll('input, select, button').forEach((control) => {
-        control.disabled = isLoading;
+    const isEditable = currentDraft?.status === 'Menunggu Konfirmasi';
+    draftForm.querySelectorAll('input, select, #save-draft, #cancel-draft').forEach((control) => {
+        control.disabled = isLoading || !isEditable;
     });
+    reloadDraftButton.disabled = isLoading;
+    dismissDraftButton.disabled = isLoading;
 };
 
 const confirmationErrorMessage = (error) => {
@@ -1062,6 +1268,18 @@ const confirmationErrorMessage = (error) => {
         return 'Ada nilai yang tidak valid. Koreksi field yang ditandai lalu coba lagi.';
     }
 
+    if (error.status === 409 && error.code === 'version_conflict') {
+        const serverMessage = firstNonEmptyText(error.details?.message)
+            ?? 'Draft telah berubah. Muat ulang data sebelum mengirim koreksi.';
+        const requestedVersion = error.details?.serverDetails?.versi_diminta;
+        const latestVersion = error.details?.serverDetails?.versi_terkini;
+        const versionDetails = requestedVersion !== undefined || latestVersion !== undefined
+            ? ` Versi dikirim: ${requestedVersion ?? '—'}; versi terbaru: ${latestVersion ?? '—'}.`
+            : '';
+
+        return `${serverMessage}${versionDetails} Muat ulang draft terbaru sebelum koreksi ulang.`;
+    }
+
     if (error.status === 409) {
         return 'Draft tidak lagi dapat diubah. Status penyimpanan mungkin sudah berubah; periksa ledger sebelum mengulangi.';
     }
@@ -1080,6 +1298,11 @@ const saveDraft = async (event) => {
         return;
     }
 
+    if (currentDraft.status !== 'Menunggu Konfirmasi') {
+        draftStatus.textContent = 'Draft ini tidak lagi menunggu konfirmasi dan tidak dapat dikoreksi.';
+        return;
+    }
+
     if (!apiClient.hasAccessToken()) {
         draftStatus.textContent = 'Sesi tidak aktif. Masuk kembali sebelum menyimpan draft.';
         openAuthModal();
@@ -1090,15 +1313,32 @@ const saveDraft = async (event) => {
     draftStatus.textContent = 'Menyimpan koreksi dan mengonfirmasi transaksi…';
 
     try {
-        await apiClient.request(`/transaksi/${currentDraft.id}`, {
+        const patchResponse = await apiClient.request(`/transaksi/${currentDraft.id}`, {
             method: 'PATCH',
-            body: draftUpdatePayload(),
+            body: {
+                ...draftUpdatePayload(),
+                versi: currentDraft.version,
+            },
         });
+        const patchedVersion = readServerVersion(patchResponse?.transaksi);
 
-        await apiClient.request(`/transaksi/${currentDraft.id}/simpan`, {
+        if (patchedVersion === null) {
+            throw new ApiError(null, 'invalid_transaction_response');
+        }
+
+        currentDraft.version = patchedVersion;
+
+        const saveResponse = await apiClient.request(`/transaksi/${currentDraft.id}/simpan`, {
             method: 'POST',
         });
 
+        const savedVersion = readServerVersion(saveResponse?.transaksi);
+
+        if (savedVersion === null) {
+            throw new ApiError(null, 'invalid_transaction_response');
+        }
+
+        currentDraft.version = savedVersion;
         currentDraft = null;
         closeModal(draftModal, true);
         showToast('Transaksi berhasil disimpan di server.');
@@ -1109,7 +1349,57 @@ const saveDraft = async (event) => {
             loadServerSummary();
         }
     } catch (error) {
+        if (error instanceof ApiError && error.status === 409 && error.code === 'version_conflict') {
+            reloadDraftButton.hidden = !currentDraft?.operation;
+        }
         draftStatus.textContent = confirmationErrorMessage(error);
+    } finally {
+        setConfirmationLoading(false);
+    }
+};
+
+const reloadLatestDraft = async () => {
+    if (confirmationRequestPending || !currentDraft) {
+        return;
+    }
+
+    if (!hasActiveServerSession()) {
+        draftStatus.textContent = 'Sesi tidak aktif. Masuk kembali sebelum memuat ulang draft.';
+        openAuthModal();
+        return;
+    }
+
+    if (!currentDraft.operation) {
+        draftStatus.textContent = 'Operasi sumber draft tidak tersedia untuk pemuatan ulang. Jangan kirim intake baru.';
+        return;
+    }
+
+    const operation = currentDraft.operation;
+    setConfirmationLoading(true);
+    draftStatus.textContent = 'Memuat draft terbaru dari server…';
+
+    try {
+        const response = await apiClient.request('/input', {
+            method: 'POST',
+            body: operation.body,
+            retrySafe: true,
+        });
+
+        if (!hasActiveServerSession() || !currentDraft) {
+            return;
+        }
+
+        showDraft(response, operation);
+
+        if (currentDraft.status === 'Menunggu Konfirmasi') {
+            draftStatus.textContent = 'Draft terbaru dimuat. Periksa kembali isian sebelum mengirim koreksi.';
+        }
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 409 && error.code === 'id_klien_conflict') {
+            draftStatus.textContent = intakeErrorMessage(error);
+        } else {
+            draftStatus.textContent = confirmationErrorMessage(error);
+        }
     } finally {
         setConfirmationLoading(false);
     }
@@ -1252,17 +1542,98 @@ const showExistingConsentForm = (response) => {
     showAuthMessage('Baca persetujuan resmi berikut. Persetujuan tidak dicentang otomatis.');
 };
 
+const resetServerSessionData = () => {
+    apiClient.clearAccessToken();
+    profileRequestVersion += 1;
+    ledgerRequestVersion += 1;
+    summaryRequestVersion += 1;
+    signedInUserName = null;
+    serverProfile = null;
+    pendingServerProfile = null;
+    pendingGoogleCredential = null;
+    lastServerSyncAt = null;
+    currentDraft = null;
+    pendingIntakeOperation = null;
+    intakeRequestPending = false;
+    intakeRequiresConsent = false;
+    confirmationRequestPending = false;
+    accountDeletionPending = false;
+    serverLedgerData = [];
+    serverLedgerMeta = null;
+    serverLedgerLoading = false;
+    serverLedgerError = null;
+    serverLedgerPage = 1;
+    serverSummary = null;
+    serverSummaryLoading = false;
+    serverSummaryError = null;
+    profileFormPending = false;
+    setIntakeLoading(false);
+    setConfirmationLoading(false);
+    setProfileFormLoading(false);
+    setIntakeStatus('');
+    deleteAccountButton.disabled = false;
+    deleteAccountStatus.textContent = '';
+    deleteAccountStatus.hidden = true;
+    document.querySelectorAll('.modal-backdrop').forEach((backdrop) => {
+        backdrop.hidden = true;
+    });
+    document.body.classList.remove('modal-open');
+};
+
+const deleteServerAccount = async () => {
+    if (accountDeletionPending || !hasActiveServerSession()) {
+        return;
+    }
+
+    if (!window.confirm('Hapus akun SoraFin secara permanen? Semua data usaha dan pengguna terkait akan dihapus dan tidak dapat dipulihkan.')) {
+        return;
+    }
+
+    accountDeletionPending = true;
+    deleteAccountButton.disabled = true;
+    deleteAccountStatus.textContent = 'Menghapus akun dan data server…';
+    deleteAccountStatus.hidden = false;
+
+    try {
+        const response = await apiClient.request('/akun', { method: 'DELETE' });
+
+        if (response !== null) {
+            throw new ApiError(null, 'invalid_delete_response');
+        }
+
+        resetServerSessionData();
+        serverSessionState = 'inactive';
+        ledgerSource = 'demo';
+        renderTransactions();
+        showApiNotice('Akun server berhasil dihapus. Anda sekarang menggunakan mode demo.');
+        showToast('Akun server dan data terkait berhasil dihapus.');
+    } catch (error) {
+        if (error instanceof ApiError && error.status === 401) {
+            showApiNotice('Sesi server tidak aktif. Penghapusan akun belum dikonfirmasi; masuk kembali untuk memeriksa status akun.');
+        } else if (error instanceof ApiError && error.code === 'network_error') {
+            deleteAccountStatus.textContent = 'Koneksi terputus dan server belum mengonfirmasi hasilnya. Jangan anggap akun terhapus; periksa koneksi dan status akun sebelum mencoba lagi.';
+        } else {
+            deleteAccountStatus.textContent = 'Akun belum dapat dihapus. Periksa koneksi dan status sesi, lalu coba lagi.';
+        }
+
+        deleteAccountStatus.hidden = false;
+    } finally {
+        accountDeletionPending = false;
+        deleteAccountButton.disabled = false;
+    }
+};
+
 const finishAuthentication = () => {
     pendingGoogleCredential = null;
     serverProfile = pendingServerProfile;
     pendingServerProfile = null;
-    serverProfileEditedLocally = false;
     serverSessionState = 'active';
     lastServerSyncAt = null;
     renderActiveBusinessProfile();
     closeModal(authModal);
     showApiNotice('Login berhasil. Data ledger dan ringkasan server sedang dimuat.');
     selectLedgerSource('server');
+    void refreshServerProfile();
 
     if (currentDraft) {
         openModal(draftModal);
@@ -1272,15 +1643,15 @@ const finishAuthentication = () => {
     }
 };
 
-const activateSession = async (response, registrationProfile = null) => {
+const activateSession = async (response) => {
     if (typeof response?.access_token !== 'string' || response.access_token === '') {
         throw new ApiError(null, 'invalid_login_response');
     }
 
+    pendingServerProfile = createServerProfile(response);
     apiClient.setAccessToken(response.access_token);
     pendingGoogleCredential = null;
     signedInUserName = typeof response.pengguna?.nama === 'string' ? response.pengguna.nama : 'akun Anda';
-    pendingServerProfile = createServerProfile(response, registrationProfile);
 
     if (response.consent?.accepted === true) {
         finishAuthentication();
@@ -1378,13 +1749,10 @@ const openAuthModal = async () => {
 };
 
 window.addEventListener('sorafin:session-expired', () => {
-    signedInUserName = null;
-    serverProfile = null;
-    pendingServerProfile = null;
-    serverProfileEditedLocally = false;
+    resetServerSessionData();
     serverSessionState = 'expired';
-    lastServerSyncAt = null;
-    pendingGoogleCredential = null;
+    closeModal(draftModal, true);
+    closeModal(onboardingModal, true);
     renderActiveBusinessProfile();
     updateTransactionNavCount();
     showApiNotice('Sesi berakhir atau telah dicabut. Masuk kembali untuk melanjutkan.');
@@ -1460,14 +1828,20 @@ const openBusinessProfileModal = () => {
     const profileType = isServerSessionActive ? serverProfile?.businessType : demoBusinessType;
 
     document.querySelector('#shop-name-input').value = profileName ?? '';
-    document.querySelector('#shop-type-input').value = profileType ?? '';
+    setProfileTypeInput(profileType);
+    document.querySelector('#shop-type-input').required = isServerSessionActive;
     document.querySelector('#profile-form-description').textContent = isServerSessionActive
-        ? 'Perbarui nama dan jenis usaha yang ditampilkan pada sesi ini.'
+        ? 'Perbarui nama dan jenis usaha. Perubahan disimpan ke profil server.'
         : 'Lengkapi profil agar ringkasan pembukuan demo lebih sesuai.';
     document.querySelector('#profile-form-privacy-copy').textContent = isServerSessionActive
-        ? 'Perubahan hanya memperbarui tampilan sesi browser ini; server belum menyediakan endpoint untuk menyimpan perubahan profil.'
+        ? 'Profil hanya diperbarui setelah server mengonfirmasi penyimpanan.'
         : 'Ini hanya demo tampilan. Profil tidak dikirim ke server atau disimpan setelah halaman ditutup.';
+    setProfileFormStatus('');
     openModal(onboardingModal);
+
+    if (isServerSessionActive) {
+        void refreshServerProfile({ updateForm: true });
+    }
 };
 
 const exportCsv = () => {
@@ -1809,37 +2183,75 @@ document.querySelector('#voice-button').addEventListener('click', () => {
 
 draftForm.addEventListener('submit', saveDraft);
 document.querySelector('#cancel-draft').addEventListener('click', cancelDraft);
+reloadDraftButton.addEventListener('click', reloadLatestDraft);
+dismissDraftButton.addEventListener('click', () => {
+    currentDraft = null;
+    closeModal(draftModal, true);
+});
 
-document.querySelector('#profile-form').addEventListener('submit', (event) => {
+profileForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const shopName = document.querySelector('#shop-name-input').value.trim();
-    const shopType = document.querySelector('#shop-type-input').value.trim();
 
-    if (!shopName) {
-        showToast('Nama usaha tidak boleh kosong.');
+    if (profileFormPending) {
         return;
     }
 
+    const shopName = document.querySelector('#shop-name-input').value.trim();
+    const shopType = document.querySelector('#shop-type-input').value.trim();
     const isServerSessionActive = hasActiveServerSession();
 
-    if (isServerSessionActive) {
-        serverProfile = {
-            ...serverProfile,
-            businessName: shopName,
-            businessType: shopType || serverProfile?.businessType || null,
-            avatarName: shopName,
-        };
-        serverProfileEditedLocally = true;
-    } else {
-        demoBusinessName = shopName;
-        demoBusinessType = shopType || null;
+    if (!shopName) {
+        setProfileFormStatus('Nama usaha tidak boleh kosong.', true);
+        return;
     }
 
+    if (isServerSessionActive && !shopType) {
+        setProfileFormStatus('Jenis usaha wajib dipilih untuk menyimpan profil server.', true);
+        return;
+    }
+
+    if (isServerSessionActive) {
+        const requestVersion = ++profileRequestVersion;
+        setProfileFormLoading(true);
+        setProfileFormStatus('Menyimpan profil ke server…');
+
+        try {
+            const response = await apiClient.request('/me', {
+                method: 'PATCH',
+                body: {
+                    nama_usaha: shopName,
+                    jenis_usaha: shopType,
+                },
+            });
+            const profile = createServerProfile(response);
+
+            if (requestVersion !== profileRequestVersion || !hasActiveServerSession()) {
+                return;
+            }
+
+            serverProfile = profile;
+            renderActiveBusinessProfile();
+            setProfileFormStatus('Profil berhasil disimpan ke server.');
+            closeModal(onboardingModal);
+            showToast('Profil usaha berhasil disimpan ke server.');
+        } catch (error) {
+            if (requestVersion === profileRequestVersion) {
+                setProfileFormStatus(profileRequestErrorMessage(error, 'disimpan'), true);
+            }
+        } finally {
+            if (requestVersion === profileRequestVersion) {
+                setProfileFormLoading(false);
+            }
+        }
+
+        return;
+    }
+
+    demoBusinessName = shopName;
+    demoBusinessType = shopType || null;
     renderActiveBusinessProfile();
     closeModal(onboardingModal);
-    showToast(isServerSessionActive
-        ? 'Profil diperbarui pada tampilan sesi ini; perubahan belum dikirim ke server.'
-        : 'Profil diperbarui untuk sesi demo ini.');
+    showToast('Profil diperbarui untuk sesi demo ini.');
 });
 
 registrationForm.addEventListener('submit', async (event) => {
@@ -1871,7 +2283,7 @@ registrationForm.addEventListener('submit', async (event) => {
             },
         });
 
-        await activateSession(response, registrationProfile);
+        await activateSession(response);
     } catch (error) {
         if (
             error instanceof ApiError
@@ -1949,6 +2361,8 @@ document.querySelector('#clear-data').addEventListener('click', () => {
     renderTransactions();
     showToast('Transaksi demo sudah dihapus dari tampilan ini.');
 });
+
+deleteAccountButton.addEventListener('click', deleteServerAccount);
 
 document.querySelectorAll('.toggle-input').forEach((toggle) => {
     toggle.addEventListener('change', () => {
