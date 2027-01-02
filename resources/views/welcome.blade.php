@@ -284,6 +284,11 @@
                             <section class="card settings-card profile-settings-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">⌂</span><div><h2>Akun &amp; profil toko</h2><p id="settings-profile-source">Profil usaha contoh</p></div></div><button class="text-button" data-open-onboarding>Ubah profil</button></div><div class="shop-profile"><span class="large-shop-avatar">⌂</span><div><span class="profile-id">ID: UMKM-IBR-849</span><h3 id="settings-business-name">Usaha Contoh</h3><p id="settings-business-type" hidden></p></div></div><div class="storage-grid"><div class="storage-tile"><span>Data demo di memori halaman <b>▣</b></span><strong>Aktif selama sesi</strong><small>Tidak tersimpan setelah halaman ditutup</small></div><div class="storage-tile"><span>Google Drive <b>↻</b></span><strong>Belum terhubung</strong><small>Belum pernah tersinkron</small></div></div></section>
                             <section class="card settings-card reminder-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">♧</span><div><h2>Pengingat ramah</h2><p>Notifikasi ringan agar pencatatan tidak terlewat</p></div></div></div><label class="reminder-row"><span class="reminder-symbol">◷</span><span class="reminder-copy"><strong>Pengingat tutup toko harian</strong><small>Ingatkan saya merekap sisa uang kas sebelum tidur.</small></span><span class="reminder-time">20:00 WIB</span><input type="checkbox" class="toggle-input" checked aria-label="Pengingat tutup toko harian"><span class="toggle-switch"></span></label><label class="reminder-row"><span class="reminder-symbol">▤</span><span class="reminder-copy"><strong>Ringkasan laba mingguan</strong><small>Dikirim setiap Ahad pagi melalui WhatsApp.</small></span><span class="reminder-time">WhatsApp</span><input type="checkbox" class="toggle-input" checked aria-label="Ringkasan laba mingguan"><span class="toggle-switch"></span></label></section>
                             <section class="card settings-card data-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">▣</span><div><h2>Manajemen &amp; cadangan data</h2><p>Kelola berkas pembukuan kas warung Anda.</p></div></div></div><button class="export-tile" id="export-backup"><span class="export-icon">↓</span><span><strong>Ekspor CSV demo (sisi klien)</strong><small>CSV dibuat di browser dari array demo; bukan ekspor data server.</small></span><span>›</span></button><div class="privacy-box"><div class="privacy-heading"><span>⚠</span><div><strong>Hapus transaksi demo</strong><p>Hapus daftar transaksi contoh dari tampilan ini.</p></div></div><button class="button button-danger" id="clear-data">Hapus data demo</button></div></section>
+                            <section class="card settings-card" id="server-account-delete" hidden>
+                                <div class="privacy-heading"><span>⚠</span><div><h2>Hapus akun server</h2><p>Penghapusan ini permanen dan mencakup data usaha serta seluruh pengguna terkait.</p></div></div>
+                                <button class="button button-danger" id="delete-account" type="button">Hapus akun dan data server</button>
+                                <p class="mt-3 text-sm text-slate-600" id="delete-account-status" role="status" aria-live="polite" hidden></p>
+                            </section>
                             <section class="card privacy-card"><span class="privacy-shield">✓</span><div><p class="eyebrow">PRIVASI ANDA</p><h2>Data tetap milik Anda</h2><p>SoraFin hanya memproses contoh transaksi pada sesi browser ini. Jangan masukkan data pribadi atau keuangan sensitif ke dalam demo.</p></div></section>
                         </div>
                         <p class="settings-footer">SoraFin · Antarmuka demo UI/UX<br><span>Dirancang ramah pedagang Indonesia</span></p>
@@ -343,9 +348,11 @@
                             </select>
                         </label>
                     </div>
+                    <button class="button button-outline" id="reload-draft" type="button" hidden>Muat ulang draft terbaru</button>
                     <div class="modal-actions">
                         <button class="button button-outline" id="cancel-draft" type="button">Batalkan draft</button>
                         <button class="button button-primary" id="save-draft" type="submit">Simpan transaksi</button>
+                        <button class="button button-outline" id="dismiss-draft" type="button" hidden>Tutup</button>
                     </div>
                 </form>
             </section>
@@ -359,6 +366,7 @@
                     <label class="form-label">Nama usaha<input id="shop-name-input" required></label>
                     <label class="form-label">Jenis usaha<select id="shop-type-input"><option value="">Pilih jenis usaha</option><option value="Toko kelontong">Toko kelontong</option><option value="Kuliner">Kuliner</option><option value="Jasa">Jasa</option><option value="Fashion dan kriya">Fashion dan kriya</option><option value="Lainnya">Lainnya</option></select></label>
                     <div class="privacy-box onboarding-privacy"><strong>Privasi &amp; data</strong><p id="profile-form-privacy-copy">Ini hanya demo tampilan. Profil tidak dikirim ke server atau disimpan setelah halaman ditutup.</p></div>
+                    <p class="mt-3 text-sm text-slate-600" id="profile-form-status" role="status" aria-live="polite" hidden></p>
                     <div class="modal-actions"><button class="button button-outline" type="button" data-close-modal>Batal</button><button class="button button-primary" type="submit">✓ Simpan profil</button></div>
                 </form>
             </section>
