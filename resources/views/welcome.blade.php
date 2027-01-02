@@ -19,8 +19,8 @@
                 </a>
 
                 <div class="shop-switcher">
-                    <span class="shop-avatar">WB</span>
-                    <span class="shop-copy"><strong>Warung Bu Sri</strong><small>Sinkronisasi cloud aktif</small></span>
+                    <span class="shop-avatar" id="sidebar-business-initials">US</span>
+                    <span class="shop-copy"><strong id="sidebar-business-name" class="break-words whitespace-normal!" title="Usaha Contoh">Usaha Contoh</strong><small id="sidebar-session-status">Mode Demo</small></span>
                     <span class="online-dot" aria-label="Online"></span>
                 </div>
 
@@ -32,7 +32,7 @@
                     </button>
                     <button class="nav-link" data-nav="transactions">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg>
-                        Transaksi <span class="nav-count">12</span>
+                        Transaksi <span class="nav-count" id="transaction-nav-count">0</span>
                     </button>
                     <button class="nav-link" data-nav="reports">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V4h16v16zM8 16v-4m4 4V8m4 8v-6"/></svg>
@@ -51,9 +51,9 @@
                 <div class="sidebar-bottom">
                     <div class="sync-card">
                         <span class="sync-icon">✓</span>
-                        <span><strong>Data tersinkron</strong><small>Terakhir diperbarui 10:45</small></span>
+                        <span><strong id="sidebar-sync-title">Data demo</strong><small id="sidebar-sync-detail">Contoh transaksi hanya di browser</small></span>
                     </div>
-                    <p class="sidebar-footnote">SoraFin · Versi demo</p>
+                    <p class="sidebar-footnote" id="sidebar-mode-label">SoraFin · Mode Demo</p>
                 </div>
             </aside>
 
@@ -65,7 +65,7 @@
                     </div>
                     <div class="breadcrumb"><span>Usaha</span><span class="crumb-divider">/</span><strong id="page-title">Beranda</strong></div>
                     <div class="topbar-actions">
-                        <span class="date-label">Jumat, 24 Oktober 2024</span>
+                        <span class="date-label" id="header-date">—</span>
                         <button class="icon-button notification-button" aria-label="Notifikasi" data-toast="Belum ada notifikasi baru.">
                             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12h4"/></svg>
                             <i></i>
@@ -84,7 +84,7 @@
                     <div class="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" id="api-notice" role="status" aria-live="polite" hidden></div>
                     <section class="view-panel is-visible" id="view-home" data-view="home">
                         <div class="page-heading">
-                            <div><p class="eyebrow">JUMAT, 24 OKTOBER 2024</p><h1>Selamat pagi, Bu Sri <span>☀️</span></h1><p class="heading-copy">Yuk, catat transaksi hari ini. Pembukuan rapi, usaha makin maju.</p></div>
+                            <div><p class="eyebrow" id="home-date">—</p><h1 id="home-greeting">Haloo, Warung Contoh !! <span>☀️</span></h1><p class="heading-copy">Yuk, catat transaksi hari ini. Pembukuan rapi, usaha makin maju.</p></div>
                             <button class="button button-primary heading-cta" data-open-transaction>
                                 <span class="button-plus">+</span> Catat transaksi
                             </button>
@@ -280,7 +280,7 @@
                     <section class="view-panel" id="view-settings" data-view="settings" hidden>
                         <div class="page-heading"><div><p class="eyebrow">PREFERENSI APLIKASI</p><h1>Pengaturan &amp; privasi</h1><p class="heading-copy">Kelola profil toko, kebiasaan pencatatan, dan data Anda.</p></div><span class="status-pill"><i></i> Semua data tersinkron</span></div>
                         <div class="settings-grid">
-                            <section class="card settings-card profile-settings-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">⌂</span><div><h2>Akun &amp; profil toko</h2><p>Informasi usaha yang tersimpan di perangkat ini</p></div></div><button class="text-button" data-open-onboarding>Ubah profil</button></div><div class="shop-profile"><span class="large-shop-avatar">⌂</span><div><span class="profile-id">ID: UMKM-IBR-849</span><h3>Warung Bu Sri</h3><p>Sembako &amp; kuliner harian · Pasar Kranggan</p></div></div><div class="storage-grid"><div class="storage-tile"><span>Penyimpanan lokal <b>▣</b></span><strong><span id="saved-count">142</span> Data</strong><small>Tersedia tanpa internet</small></div><div class="storage-tile"><span>Google Drive Cloud <b>↻</b></span><strong>Aktif terhubung</strong><small>Sinkron terakhir 10:45 WIB</small></div></div></section>
+                            <section class="card settings-card profile-settings-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">⌂</span><div><h2>Akun &amp; profil toko</h2><p id="settings-profile-source">Profil usaha contoh</p></div></div><button class="text-button" data-open-onboarding>Ubah profil</button></div><div class="shop-profile"><span class="large-shop-avatar">⌂</span><div><span class="profile-id">ID: UMKM-IBR-849</span><h3 id="settings-business-name">Usaha Contoh</h3><p id="settings-business-type" hidden></p></div></div><div class="storage-grid"><div class="storage-tile"><span>Penyimpanan lokal <b>▣</b></span><strong><span id="saved-count">142</span> Data</strong><small>Tersedia tanpa internet</small></div><div class="storage-tile"><span>Google Drive Cloud <b>↻</b></span><strong>Aktif terhubung</strong><small>Sinkron terakhir 10:45 WIB</small></div></div></section>
                             <section class="card settings-card reminder-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">♧</span><div><h2>Pengingat ramah</h2><p>Notifikasi ringan agar pencatatan tidak terlewat</p></div></div></div><label class="reminder-row"><span class="reminder-symbol">◷</span><span class="reminder-copy"><strong>Pengingat tutup toko harian</strong><small>Ingatkan saya merekap sisa uang kas sebelum tidur.</small></span><span class="reminder-time">20:00 WIB</span><input type="checkbox" class="toggle-input" checked aria-label="Pengingat tutup toko harian"><span class="toggle-switch"></span></label><label class="reminder-row"><span class="reminder-symbol">▤</span><span class="reminder-copy"><strong>Ringkasan laba mingguan</strong><small>Dikirim setiap Ahad pagi melalui WhatsApp.</small></span><span class="reminder-time">WhatsApp</span><input type="checkbox" class="toggle-input" checked aria-label="Ringkasan laba mingguan"><span class="toggle-switch"></span></label></section>
                             <section class="card settings-card data-card"><div class="section-title-row"><div class="settings-title"><span class="settings-icon">▣</span><div><h2>Manajemen &amp; cadangan data</h2><p>Kelola berkas pembukuan kas warung Anda.</p></div></div></div><button class="export-tile" id="export-backup"><span class="export-icon">↓</span><span><strong>Ekspor CSV demo (sisi klien)</strong><small>CSV dibuat di browser dari array demo; bukan ekspor data server.</small></span><span>›</span></button><div class="privacy-box"><div class="privacy-heading"><span>⚠</span><div><strong>Hapus transaksi demo</strong><p>Hapus daftar transaksi contoh dari tampilan ini.</p></div></div><button class="button button-danger" id="clear-data">Hapus data demo</button></div></section>
                             <section class="card privacy-card"><span class="privacy-shield">✓</span><div><p class="eyebrow">PRIVASI ANDA</p><h2>Data tetap milik Anda</h2><p>SoraFin hanya memproses contoh transaksi pada sesi browser ini. Jangan masukkan data pribadi atau keuangan sensitif ke dalam demo.</p></div></section>
@@ -353,11 +353,11 @@
         <div class="modal-backdrop" id="onboarding-modal" hidden>
             <section class="modal-card onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
                 <div class="modal-heading"><div><span class="eyebrow">PROFIL USAHA</span><h2 id="onboarding-title">Kenali usaha Anda</h2></div><button class="icon-button modal-close" data-close-modal aria-label="Tutup">×</button></div>
-                <p class="heading-copy">Lengkapi profil agar ringkasan pembukuan demo lebih sesuai.</p>
+                <p class="heading-copy" id="profile-form-description">Lengkapi profil agar ringkasan pembukuan demo lebih sesuai.</p>
                 <form id="profile-form">
-                    <label class="form-label">Nama usaha<input id="shop-name-input" value="Warung Bu Sri" required></label>
-                    <label class="form-label">Jenis usaha<select id="shop-type-input"><option>Toko kelontong</option><option>Kuliner &amp; warung</option><option>Jasa &amp; laundry</option><option>Fashion &amp; kriya</option></select></label>
-                    <div class="privacy-box onboarding-privacy"><strong>Privasi &amp; data</strong><p>Ini hanya demo tampilan. Profil tidak dikirim ke server atau disimpan setelah halaman ditutup.</p></div>
+                    <label class="form-label">Nama usaha<input id="shop-name-input" required></label>
+                    <label class="form-label">Jenis usaha<select id="shop-type-input"><option value="">Pilih jenis usaha</option><option value="Toko kelontong">Toko kelontong</option><option value="Kuliner">Kuliner</option><option value="Jasa">Jasa</option><option value="Fashion dan kriya">Fashion dan kriya</option><option value="Lainnya">Lainnya</option></select></label>
+                    <div class="privacy-box onboarding-privacy"><strong>Privasi &amp; data</strong><p id="profile-form-privacy-copy">Ini hanya demo tampilan. Profil tidak dikirim ke server atau disimpan setelah halaman ditutup.</p></div>
                     <div class="modal-actions"><button class="button button-outline" type="button" data-close-modal>Batal</button><button class="button button-primary" type="submit">✓ Simpan profil</button></div>
                 </form>
             </section>

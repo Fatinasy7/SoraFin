@@ -22,6 +22,13 @@ Dokumen tunggal ini merangkum kondisi Frontend, urutan backlog, keputusan yang m
 
 Status di atas menandai implementasi UI, bukan verifikasi runtime terhadap API. Google client ID/environment, login live, alur API end-to-end (termasuk sesi/consent/intake/konfirmasi/ledger), dan staging perlu diuji sebelum integrasi dinyatakan terverifikasi.
 
+## Frontend Handoff (Fito)
+
+- **PIC:** Fitozulhian Jabatami (NPM 20241320074). Daftar kerja terurut, selector aktif, status implementasi, dan acceptance checks ada di [TODO_FITO.md](../TODO_FITO.md).
+- Tahap 1–5 telah diimplementasikan pada `resources/js/app.js` dan `resources/views/welcome.blade.php`; smoke test browser dan integrasi live masih perlu dilakukan.
+- Ketergantungan Backend berikutnya: endpoint ambil/simpan profil usaha (`nama_usaha`, `jenis_usaha`), profil pada respons login dan endpoint `GET /me`, serta orkestrasi penghapusan akun BR-05 di atas [migration FK RESTRICT](../database/migrations/2027_01_02_063624_restrict_transaction_and_audit_foreign_keys.php). Migration mempertahankan FK `BIGINT UNSIGNED` dengan aksi hapus `RESTRICT`/`NO ACTION`.
+- Pisahkan commit Frontend dari migration C-03 dan konfigurasi staging supaya review serta rollback tetap terarah. Kontrak profil, bentuk draft/error, konflik versi/idempotensi, dan penghapusan BR-05 harus dikonfirmasi sebelum adapter Frontend dianggap final.
+
 ## Cara mulai mengerjakan
 
 1. Baca [PRODUCT-REQUIREMENTS.md](../PRODUCT-REQUIREMENTS.md) dan pilih satu ID `FE-xx` di backlog berikut.
