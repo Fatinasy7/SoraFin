@@ -534,6 +534,41 @@ class TransactionConfirmationTest extends TestCase
         $this->assertSame(0, PreferensiKlasifikasi::query()->count());
     }
 
+    public function test_preference_update_failure_rolls_back_transaction_and_audit_changes(): void
+    {
+        [$pengguna, $token] = $this->createAuthenticatedPengguna();
+        $transaction = $this->createDraft($pengguna);
+        $transaction->item = 'Kopi';
+        $transaction->klasifikasi = 'pribadi';
+        $transaction->save();
+        $preference = PreferensiKlasifikasi::query()->create([
+            'id_usaha' => $pengguna->id_usaha,
+            'kata_kunci_item' => 'kopi',
+            'klasifikasi' => 'pribadi',
+            'jumlah_koreksi' => 1,
+        ]);
+
+        Event::listen(
+            'eloquent.updating: '.PreferensiKlasifikasi::class,
+            static function (PreferensiKlasifikasi $preference): never {
+                throw new RuntimeException('Simulated preference update failure.');
+            },
+        );
+
+        $this->withToken($token)
+            ->patchJson('/api/v1/transaksi/'.$transaction->id_transaksi, [
+                'klasifikasi' => 'usaha',
+            ])
+            ->assertStatus(500);
+
+        $unchanged = $transaction->fresh();
+        $this->assertSame('pribadi', $unchanged->klasifikasi);
+        $this->assertSame(1, $unchanged->versi);
+        $this->assertSame(0, AuditLog::query()->where('id_transaksi', $transaction->id_transaksi)->count());
+        $this->assertSame('pribadi', $preference->fresh()->klasifikasi);
+        $this->assertSame(1, $preference->fresh()->jumlah_koreksi);
+    }
+
     public function test_editing_a_flagged_field_clears_its_uncertainty_marker_and_audits_it(): void
     {
         [$pengguna, $token] = $this->createAuthenticatedPengguna();

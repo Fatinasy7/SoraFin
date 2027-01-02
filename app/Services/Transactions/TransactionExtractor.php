@@ -5,6 +5,7 @@ namespace App\Services\Transactions;
 use App\Models\PreferensiKlasifikasi;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use JsonException;
 
 final class TransactionExtractor
@@ -26,8 +27,13 @@ final class TransactionExtractor
     {
         $configuration = config('sorafin_llm');
         $apiKey = $configuration['api_key'] ?? null;
+        $baseUrl = (string) ($configuration['base_url'] ?? '');
+        $model = (string) ($configuration['model'] ?? '');
+        $provider = $this->providerName($baseUrl);
+        $timeoutSeconds = (int) ($configuration['timeout_seconds'] ?? 20);
 
         if (! is_string($apiKey) || trim($apiKey) === '') {
+            $this->logProviderFailure($provider, $model, null, 'missing_api_key');
             throw TransactionExtractionException::unavailable();
         }
 
@@ -49,14 +55,16 @@ final class TransactionExtractor
             ->all();
 
         $systemPrompt = $this->systemPrompt($today, $preferences);
-        $url = rtrim((string) $configuration['base_url'], '/').'/chat/completions';
+        $url = rtrim($baseUrl, '/').'/chat/completions';
+        $startedAt = hrtime(true);
 
         try {
             $response = Http::withToken($apiKey)
-                ->timeout((int) $configuration['timeout_seconds'])
+                ->connectTimeout(min(5, $timeoutSeconds))
+                ->timeout($timeoutSeconds)
                 ->acceptJson()
                 ->post($url, [
-                    'model' => $configuration['model'],
+                    'model' => $model,
                     'temperature' => 0,
                     'messages' => [
                         ['role' => 'system', 'content' => $systemPrompt],
@@ -71,31 +79,105 @@ final class TransactionExtractor
                         ],
                     ],
                 ]);
-        } catch (ConnectionException) {
+        } catch (ConnectionException $exception) {
+            $this->logProviderFailure(
+                $provider,
+                $model,
+                null,
+                $this->connectionErrorCode($exception),
+                $startedAt,
+            );
+
             throw TransactionExtractionException::unavailable();
         }
 
         if ($response->failed()) {
+            $this->logProviderFailure(
+                $provider,
+                $model,
+                $response->status(),
+                $this->httpErrorCode($response->status()),
+                $startedAt,
+            );
+
             throw TransactionExtractionException::unavailable();
         }
 
         $content = $response->json('choices.0.message.content');
 
         if (! is_string($content)) {
+            $this->logProviderFailure($provider, $model, $response->status(), 'invalid_response', $startedAt);
             throw TransactionExtractionException::unavailable();
         }
 
         try {
             $decoded = json_decode($content, true, 512, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
+            $this->logProviderFailure($provider, $model, $response->status(), 'invalid_json', $startedAt);
             throw TransactionExtractionException::unavailable();
         }
 
         if (! is_array($decoded)) {
+            $this->logProviderFailure($provider, $model, $response->status(), 'invalid_json', $startedAt);
             throw TransactionExtractionException::unavailable();
         }
 
         return $this->normalize($decoded, $today, $businessId);
+    }
+
+    private function providerName(string $baseUrl): string
+    {
+        $host = parse_url($baseUrl, PHP_URL_HOST);
+
+        if (! is_string($host) || $host === '') {
+            return 'unknown';
+        }
+
+        return match (strtolower($host)) {
+            'api.groq.com' => 'groq',
+            'api.openai.com' => 'openai',
+            default => 'custom',
+        };
+    }
+
+    private function httpErrorCode(int $status): string
+    {
+        return match ($status) {
+            404 => 'model_not_found',
+            408, 504 => 'timeout',
+            429 => 'rate_limited',
+            default => 'provider_error',
+        };
+    }
+
+    private function connectionErrorCode(ConnectionException $exception): string
+    {
+        $message = mb_strtolower($exception->getMessage());
+
+        return str_contains($message, 'timeout') || str_contains($message, 'timed out')
+            ? 'timeout'
+            : 'connection_error';
+    }
+
+    private function logProviderFailure(
+        string $provider,
+        string $model,
+        ?int $httpStatus,
+        string $errorCode,
+        ?int $startedAt = null,
+    ): void {
+        $context = [
+            'provider' => $provider,
+            'model' => $model,
+            'http_status' => $httpStatus,
+            'error_code' => $errorCode,
+        ];
+
+        if ($startedAt !== null) {
+            $context['duration_ms'] = (int) round((hrtime(true) - $startedAt) / 1_000_000);
+        }
+
+        Log::warning('LLM extraction provider failed', $context);
     }
 
     /**

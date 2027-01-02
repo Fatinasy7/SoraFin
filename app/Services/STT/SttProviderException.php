@@ -13,6 +13,7 @@ final class SttProviderException extends RuntimeException
         string $message,
         public readonly bool $retryable = true,
         ?Throwable $previous = null,
+        public readonly ?string $model = null,
     ) {
         parent::__construct($message, $statusCode, $previous);
     }

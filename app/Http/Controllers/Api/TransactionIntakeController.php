@@ -70,8 +70,6 @@ class TransactionIntakeController extends Controller
                 $transcript = $stt->transcribeAndCleanup(
                     $audioPath,
                     $mimeType,
-                    (int) $pengguna->id_pengguna,
-                    $request->validated('id_klien'),
                 )->transcript;
                 $source = 'web_suara';
                 $type = 'audio';

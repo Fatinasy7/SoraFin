@@ -9,9 +9,11 @@ use App\Models\Sesi;
 use App\Models\Transaksi;
 use App\Models\Usaha;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class TransactionExtractionTest extends TestCase
@@ -147,17 +149,21 @@ class TransactionExtractionTest extends TestCase
             ->assertJsonPath('missing_fields', ['item', 'jumlah', 'satuan', 'harga_total', 'jenis', 'klasifikasi']);
     }
 
-    public function test_llm_failure_returns_a_safe_error_without_logging_transcript_or_credentials(): void
-    {
+    #[DataProvider('llmHttpFailureCases')]
+    public function test_llm_http_failure_returns_a_safe_error_and_logs_provider_context(
+        int $upstreamStatus,
+        string $expectedErrorCode,
+    ): void {
         [, $token] = $this->authenticatePengguna();
         config([
             'sorafin_llm.base_url' => 'https://api.openai.com/v1',
             'sorafin_llm.api_key' => 'test-llm-secret',
+            'sorafin_llm.model' => 'gpt-test',
         ]);
         Http::fake([
             'https://api.openai.com/v1/chat/completions' => Http::response([
                 'error' => 'private failure: test-llm-secret',
-            ], 503),
+            ], $upstreamStatus),
         ]);
         Log::spy();
 
@@ -170,8 +176,70 @@ class TransactionExtractionTest extends TestCase
             ->assertJsonPath('code', 'extraction_unavailable')
             ->assertDontSee('SENSITIVE_TRANSCRIPT_SHOULD_NOT_LEAK')
             ->assertDontSee('test-llm-secret');
-        Log::assertNothingLogged();
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            static fn (string $message, array $context): bool => $message === 'LLM extraction provider failed'
+                && ($context['provider'] ?? null) === 'openai'
+                && ($context['model'] ?? null) === 'gpt-test'
+                && ($context['http_status'] ?? null) === $upstreamStatus
+                && ($context['error_code'] ?? null) === $expectedErrorCode
+                && is_int($context['duration_ms'] ?? null)
+                && ! array_key_exists('api_key', $context)
+                && ! array_key_exists('transcript', $context)
+                && ! str_contains(json_encode($context, JSON_THROW_ON_ERROR), 'test-llm-secret')
+                && ! str_contains(json_encode($context, JSON_THROW_ON_ERROR), 'SENSITIVE_TRANSCRIPT_SHOULD_NOT_LEAK'),
+        );
         $this->assertDatabaseCount('pesan', 0);
+    }
+
+    public function test_llm_timeout_returns_a_safe_error_and_logs_timeout_context(): void
+    {
+        [, $token] = $this->authenticatePengguna();
+        config([
+            'sorafin_llm.base_url' => 'https://api.groq.com/openai/v1',
+            'sorafin_llm.api_key' => 'test-groq-secret',
+            'sorafin_llm.model' => 'openai/gpt-oss-20b',
+        ]);
+        Http::fake([
+            'https://api.groq.com/openai/v1/chat/completions' => static function (): never {
+                throw new ConnectionException('Operation timed out.');
+            },
+        ]);
+        Log::spy();
+
+        $response = $this->withToken($token)->postJson('/api/v1/input', [
+            'id_klien' => 'extract-timeout-001',
+            'text' => 'SENSITIVE_TIMEOUT_TRANSCRIPT',
+        ]);
+
+        $response->assertStatus(503)
+            ->assertJsonPath('code', 'extraction_unavailable')
+            ->assertDontSee('SENSITIVE_TIMEOUT_TRANSCRIPT')
+            ->assertDontSee('test-groq-secret');
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            static fn (string $message, array $context): bool => $message === 'LLM extraction provider failed'
+                && ($context['provider'] ?? null) === 'groq'
+                && ($context['model'] ?? null) === 'openai/gpt-oss-20b'
+                && ($context['http_status'] ?? null) === null
+                && ($context['error_code'] ?? null) === 'timeout'
+                && is_int($context['duration_ms'] ?? null)
+                && ! array_key_exists('api_key', $context)
+                && ! array_key_exists('transcript', $context)
+                && ! str_contains(json_encode($context, JSON_THROW_ON_ERROR), 'test-groq-secret')
+                && ! str_contains(json_encode($context, JSON_THROW_ON_ERROR), 'SENSITIVE_TIMEOUT_TRANSCRIPT'),
+        );
+        $this->assertDatabaseCount('pesan', 0);
+    }
+
+    /**
+     * @return array<string, array{int, string}>
+     */
+    public static function llmHttpFailureCases(): array
+    {
+        return [
+            'model not found' => [404, 'model_not_found'],
+            'rate limited' => [429, 'rate_limited'],
+            'other provider failure' => [503, 'provider_error'],
+        ];
     }
 
     public function test_malformed_llm_json_is_rejected_without_creating_a_draft(): void

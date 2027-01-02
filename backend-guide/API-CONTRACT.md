@@ -14,7 +14,7 @@ Dokumen ini mencatat perilaku API yang ada dan keputusan BE-00 yang ditetapkan p
 | Kanal | Web-first, mobile-first; PWA melalui browser. | Sesuai Product Requirements; detail instalasi/offline masih terbuka |
 | Audio | Maksimal 180 detik dan `25_000_000` byte desimal; MIME resmi MVP `audio/webm`, `audio/mp4`, `audio/aac`, dan `audio/ogg`. | Ditetapkan SRS v4.0; implementasi Backend saat ini hanya menerima WebM/MP4. Dukungan MIME/codec perangkat perlu diselaraskan dan diuji dengan Frontend |
 | STT | Konfigurasi saat ini memakai Groq `whisper-large-v3-turbo`, fallback OpenAI. | Implementasi tersedia; provider, wilayah pemrosesan, biaya, timeout, dan retensi perlu persetujuan Product |
-| LLM | Default konfigurasi Groq `llama-3.1-8b-instant`. | Sementara; pilihan final belum disetujui |
+| LLM | Default konfigurasi Groq-compatible memakai `openai/gpt-oss-20b`; pasangan endpoint/model juga dicontohkan di `.env.example`. | Diuji lokal; ketersediaan model dan pilihan final tetap perlu persetujuan |
 | Akun dan consent | Google OAuth 2.0 / OpenID Connect adalah metode login utama MVP; OTP email adalah opsional/menyusul. Consent eksplisit aktif `mvp-v1.0` wajib sebelum pemrosesan data. | SRS v4.0; endpoint BE-02 kini tersedia, perlu uji integrasi Google dan Frontend |
 | Sesi | Bearer token berlaku 30 hari sejak aktivitas terakhir (sliding expiration) atau sampai dicabut saat logout. | Middleware memperpanjang expiry 30 hari pada permintaan terautentikasi; endpoint logout perangkat saat ini/semua tersedia |
 | Transcript | Saat ini disimpan pada tabel `pesan` dan dikembalikan pada respons intake; tidak boleh masuk log aplikasi. | Perilaku saat ini dicatat; retensi, penghapusan, dan kebutuhan UI masih TBD |
@@ -230,7 +230,7 @@ Respons nyata juga menyertakan `ekstraksi_schema` sebagai objek JSON Schema. `tr
 | `503` | STT gagal | `{"message":"...","code":"stt_unavailable"}` |
 | `503` | Ekstraksi LLM gagal | `{"message":"...","code":"extraction_unavailable"}` |
 
-Provider error tidak menyertakan payload provider, transcript, atau secret dalam respons. Standardisasi penuh error lintas endpoint/observabilitas masih perlu review BE-09.
+Untuk observabilitas internal, kegagalan LLM memetakan HTTP `404` ke `model_not_found`, `429` ke `rate_limited`, timeout ke `timeout`, dan status lain ke `provider_error`; endpoint tetap mengembalikan envelope generik `503 extraction_unavailable`. STT mencatat konteks provider/model/status dan mencoba fallback hanya untuk kegagalan retryable. Log tidak menyimpan payload/body provider, transcript, bearer token, credential, ataupun API key. Standardisasi penuh error lintas endpoint tetap perlu review BE-09.
 
 ## 4. Koreksi dan konfirmasi transaksi
 
@@ -286,12 +286,14 @@ Draft boleh memiliki field kosong/ragu. Hanya konfirmasi `simpan` yang mengubah 
 1. Konfirmasi lintas tim bahwa MVP draft tetap memakai batas audio SRS v4.0 (180 detik, 25.000.000 byte desimal, empat MIME), lalu uji dukungan MIME/codec pada browser target dan selaraskan validasi Backend.
 2. Frontend dan Product menyetujui apakah UI membutuhkan transcript dan `ekstraksi_schema` utuh dalam respons. Tentukan retensi, ekspor, dan penghapusan transcript sebelum kebijakan privasi final.
 3. Uji integrasi BE-02 bersama Frontend dengan Google client ID khusus environment, termasuk alur Google Identity Services, consent `mvp-v1.0`, sesi sliding 30 hari, dan logout. OTP email tetap opsional/menyusul.
-4. Putuskan provider/model LLM final; konfigurasi Groq saat ini sementara. Finalisasi provider STT, biaya, lokasi pemrosesan, dan retry juga memerlukan persetujuan.
+4. Putuskan provider/model LLM final; pasangan Groq/model pada konfigurasi contoh sudah diuji lokal tetapi masih sementara. Finalisasi provider STT, biaya, lokasi pemrosesan, dan retry juga memerlukan persetujuan.
 5. Putuskan format tanggal request kanonis; implementasi koreksi saat ini memakai validasi Laravel `date`, sementara respons memakai `YYYY-MM-DD`.
 6. Tentukan representasi JSON kanonis untuk `jumlah`; respons intake dan respons transaksi saat ini berbeda.
 7. Tentukan umur draft; jangan menganggap 24 jam sudah diterapkan.
 8. Lengkapi standardisasi error/observabilitas BE-09 untuk error autentikasi, otorisasi, dan layanan eksternal.
 9. Sepakati engine database produksi, backup/enkripsi, serta aturan timezone/periode/pembulatan laporan.
+
+Untuk validasi staging pascamigrasi dan pembersihan data sintetis, gunakan [runbook idempotensi dan cleanup staging](./STAGING-IDEMPOTENCY-CLEANUP.md); runbook tersebut tidak menjalankan migration atau cleanup secara otomatis.
 
 ## 7. Pemetaan ke implementasi BE-02 dan profil
 

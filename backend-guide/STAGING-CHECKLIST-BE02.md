@@ -2,6 +2,8 @@
 
 Checklist ini digunakan bersama oleh Backend, Frontend, dan QA untuk memverifikasi integrasi Google OIDC, consent, sesi, proxy/HTTPS, serta penerimaan audio sebelum pilot. Gunakan akun dan berkas sintetis khusus staging.
 
+Untuk verifikasi retry `POST /api/v1/input`, `pesan.request_hash`, dan cleanup data sintetis dengan FK `RESTRICT`, ikuti [runbook idempotensi dan cleanup staging](./STAGING-IDEMPOTENCY-CLEANUP.md).
+
 > **Privasi:** Jangan mencantumkan token, nilai hash sesi, API key, credential Google, transkrip, audio, atau data pribadi nyata di dokumen, log temuan, tangkapan layar, terminal bersama, atau tiket.
 
 ## Metadata Pengujian

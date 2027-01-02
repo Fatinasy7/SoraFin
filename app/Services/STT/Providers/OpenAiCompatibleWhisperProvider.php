@@ -26,21 +26,38 @@ abstract class OpenAiCompatibleWhisperProvider implements SpeechToTextProviderIn
     public function transcribe(string $absoluteAudioPath, string $mimeType, string $language = 'id'): SttResult
     {
         if (empty($this->apiKey)) {
-            throw new SttProviderException($this->name, 500, "API key {$this->name} belum dikonfigurasi.");
+            throw new SttProviderException(
+                $this->name,
+                500,
+                "API key {$this->name} belum dikonfigurasi.",
+                model: $this->model,
+            );
         }
 
         if (! is_readable($absoluteAudioPath)) {
-            throw new SttProviderException($this->name, 422, 'Berkas audio sementara tidak dapat dibaca.', false);
+            throw new SttProviderException(
+                $this->name,
+                422,
+                'Berkas audio sementara tidak dapat dibaca.',
+                false,
+                model: $this->model,
+            );
         }
 
         $handle = fopen($absoluteAudioPath, 'rb');
 
         if ($handle === false) {
-            throw new SttProviderException($this->name, 500, 'Gagal membuka stream berkas audio.');
+            throw new SttProviderException(
+                $this->name,
+                500,
+                'Gagal membuka stream berkas audio.',
+                model: $this->model,
+            );
         }
 
         try {
             $response = Http::withToken($this->apiKey)
+                ->connectTimeout(min(5, $this->timeoutSeconds))
                 ->timeout($this->timeoutSeconds)
                 ->acceptJson()
                 ->attach('file', $handle, basename($absoluteAudioPath), ['Content-Type' => $mimeType])
@@ -50,7 +67,14 @@ abstract class OpenAiCompatibleWhisperProvider implements SpeechToTextProviderIn
                     'response_format' => 'json',
                 ]);
         } catch (ConnectionException $exception) {
-            throw new SttProviderException($this->name, 503, "Gangguan jaringan ke STT {$this->name}.", true, $exception);
+            throw new SttProviderException(
+                $this->name,
+                503,
+                "Gangguan jaringan ke STT {$this->name}.",
+                true,
+                $exception,
+                $this->model,
+            );
         } finally {
             if (is_resource($handle)) {
                 fclose($handle);
@@ -67,13 +91,19 @@ abstract class OpenAiCompatibleWhisperProvider implements SpeechToTextProviderIn
                 $status,
                 "Permintaan STT {$this->name} gagal dengan status HTTP {$status}.",
                 $retryable,
+                model: $this->model,
             );
         }
 
         $text = $response->json('text');
 
         if (! is_string($text)) {
-            throw new SttProviderException($this->name, 502, "Respons STT {$this->name} tidak valid.");
+            throw new SttProviderException(
+                $this->name,
+                502,
+                "Respons STT {$this->name} tidak valid.",
+                model: $this->model,
+            );
         }
 
         return new SttResult(

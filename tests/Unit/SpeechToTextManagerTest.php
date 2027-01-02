@@ -6,8 +6,10 @@ use App\Services\STT\SpeechToTextManager;
 use App\Services\STT\SpeechToTextProviderInterface;
 use App\Services\STT\SttProviderException;
 use App\Services\STT\SttResult;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -27,11 +29,12 @@ class SpeechToTextManagerTest extends TestCase
             'sorafin_stt.groq.api_key' => 'test-groq-key',
             'sorafin_stt.openai.api_key' => 'test-openai-key',
         ]);
+        Log::spy();
         $path = tempnam(sys_get_temp_dir(), 'sorafin-stt-');
         file_put_contents($path, 'audio fixture');
 
         $result = app(SpeechToTextManager::class)
-            ->transcribeAndCleanup($path, 'audio/webm', 10, 'klien-1');
+            ->transcribeAndCleanup($path, 'audio/webm');
 
         $this->assertSame('fallback transcript', $result->transcript);
         $this->assertSame('openai', $result->provider);
@@ -39,6 +42,18 @@ class SpeechToTextManagerTest extends TestCase
         $this->assertFileDoesNotExist($path);
         Http::assertSent(fn (Request $request): bool => $request->url() === $groqUrl);
         Http::assertSent(fn (Request $request): bool => $request->url() === $openAiUrl);
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            static fn (string $message, array $context): bool => $message === 'STT provider failed'
+                && ($context['stage'] ?? null) === 'primary'
+                && ($context['provider'] ?? null) === 'groq'
+                && ($context['model'] ?? null) === 'whisper-large-v3-turbo'
+                && ($context['http_status'] ?? null) === 429
+                && ($context['error_code'] ?? null) === 'rate_limited'
+                && ($context['fallback_triggered'] ?? null) === true
+                && ! array_key_exists('id_klien', $context)
+                && ! array_key_exists('user_id', $context)
+                && ! array_key_exists('transcript', $context),
+        );
     }
 
     public function test_successful_primary_transcription_deletes_the_temporary_file(): void
@@ -73,7 +88,7 @@ class SpeechToTextManagerTest extends TestCase
 
         try {
             $result = (new SpeechToTextManager($primary, $fallback))
-                ->transcribeAndCleanup($path, 'audio/webm', 10, 'synthetic-client-id');
+                ->transcribeAndCleanup($path, 'audio/webm');
 
             $this->assertSame('transkrip sintetis', $result->transcript);
             $this->assertFalse($result->usedFallback);
@@ -85,7 +100,7 @@ class SpeechToTextManagerTest extends TestCase
         }
     }
 
-    public function test_retryable_primary_failure_uses_fallback_and_deletes_audio(): void
+    public function test_timeout_from_primary_uses_fallback_and_logs_safe_context(): void
     {
         $path = tempnam(sys_get_temp_dir(), 'sorafin-stt-');
         file_put_contents($path, 'audio fixture');
@@ -99,7 +114,14 @@ class SpeechToTextManagerTest extends TestCase
 
             public function transcribe(string $absoluteAudioPath, string $mimeType, string $language = 'id'): SttResult
             {
-                throw new SttProviderException('groq', 429, 'Rate limited.');
+                throw new SttProviderException(
+                    'groq',
+                    503,
+                    'Synthetic network timeout.',
+                    true,
+                    new ConnectionException('Operation timed out.'),
+                    'whisper-large-v3-turbo',
+                );
             }
         };
         $fallback = new class implements SpeechToTextProviderInterface
@@ -115,13 +137,25 @@ class SpeechToTextManagerTest extends TestCase
             }
         };
 
+        Log::spy();
         $result = (new SpeechToTextManager($primary, $fallback))
-            ->transcribeAndCleanup($path, 'audio/webm', 10, 'klien-1');
+            ->transcribeAndCleanup($path, 'audio/webm');
 
         $this->assertSame('transkrip', $result->transcript);
         $this->assertSame('openai', $result->provider);
         $this->assertTrue($result->usedFallback);
         $this->assertFileDoesNotExist($path);
+        Log::shouldHaveReceived('warning')->once()->withArgs(
+            static fn (string $message, array $context): bool => $message === 'STT provider failed'
+                && ($context['provider'] ?? null) === 'groq'
+                && ($context['model'] ?? null) === 'whisper-large-v3-turbo'
+                && ($context['http_status'] ?? null) === 503
+                && ($context['error_code'] ?? null) === 'timeout'
+                && ($context['fallback_triggered'] ?? null) === true
+                && ! array_key_exists('id_klien', $context)
+                && ! array_key_exists('user_id', $context)
+                && ! array_key_exists('transcript', $context),
+        );
     }
 
     public function test_fallback_failure_still_deletes_the_temporary_file(): void
@@ -156,7 +190,7 @@ class SpeechToTextManagerTest extends TestCase
 
         try {
             (new SpeechToTextManager($primary, $fallback))
-                ->transcribeAndCleanup($path, 'audio/webm', 10, 'synthetic-client-id');
+                ->transcribeAndCleanup($path, 'audio/webm');
             $this->fail('Expected the fallback provider exception.');
         } catch (SttProviderException $exception) {
             $this->assertSame('openai', $exception->provider);
@@ -197,7 +231,7 @@ class SpeechToTextManagerTest extends TestCase
 
         try {
             (new SpeechToTextManager($primary, $fallback))
-                ->transcribeAndCleanup($path, 'audio/webm', 10, 'klien-1');
+                ->transcribeAndCleanup($path, 'audio/webm');
             $this->fail('Expected a non-retryable provider exception.');
         } catch (SttProviderException $exception) {
             $this->assertSame(422, $exception->statusCode);
@@ -226,7 +260,7 @@ class SpeechToTextManagerTest extends TestCase
 
         try {
             (new SpeechToTextManager($provider, $provider))
-                ->transcribeAndCleanup($path, 'audio/webm', 10, 'klien-1');
+                ->transcribeAndCleanup($path, 'audio/webm');
             $this->fail('Expected the provider exception.');
         } catch (RuntimeException $exception) {
             $this->assertSame('Unexpected failure.', $exception->getMessage());
